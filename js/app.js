@@ -676,6 +676,15 @@
       : '<li>🟡 גיליון ההתקדמות עוד לא מחובר – בינתיים ההתקדמות נשמרת רק במכשיר של כל תלמידה.</li>';
     h += '<li>את ההגדרות משנים בקובץ <code>js/config.js</code> (תאריך פתיחה, שבועות חופשה, כתובת הגיליון, קוד המורה).</li></ul></section>';
 
+    /* תלמידות שרשומות במכשיר הזה – אפשר להסיר שם שלא בשימוש */
+    const devList = Object.keys(profiles).map(k => profiles[k]);
+    h += '<section class="card"><h2>תלמידות במכשיר הזה</h2>';
+    if (!devList.length) h += '<p class="muted">אין תלמידות רשומות במכשיר הזה.</p>';
+    else h += '<p class="muted">הרשימה שמופיעה ב"מי לומדת עכשיו?" במכשיר הזה. הסרה מוחקת את השם ואת ההתקדמות שנשמרה כאן.</p><ul class="plain devlist">' +
+      devList.map(p => '<li><span><b>' + esc(p.name) + '</b> <small class="muted">' + esc(p.code) + ' · ' + (Object.keys(p.done).length === 1 ? 'פרק אחד' : Object.keys(p.done).length + ' פרקים') + '</small></span>' +
+        '<button type="button" class="btn soft" data-del="' + esc(p.code) + '">הסרה</button></li>').join('') + '</ul>';
+    h += '</section>';
+
     h += '<section class="card"><h2>לוח הפרקים – ' + PER + ' פרקים בשבוע</h2><div class="tbl"><table><thead><tr><th>שבוע</th>' + (sc.preview ? '' : '<th>מתחיל ב־</th>') + '<th>פרקים</th><th>נושאים</th></tr></thead><tbody>';
     let cal = 0;
     for (let w = 1; (w - 1) * PER < N; w++) {
@@ -692,6 +701,18 @@
         (TB.Q[n] || []).map(a => '<li>' + esc(a[0]) + '<br><b>' + esc(a[1]) + '</b> <span class="muted">/ ' + esc(a[2]) + ' / ' + esc(a[3]) + '</span></li>').join('') + '</ol></details>';
     }
     app.innerHTML = h + '</section><p class="center"><a class="btn link" href="#/">חזרה לאתר</a></p>';
+    $$('[data-del]').forEach(b => {
+      b.onclick = () => {
+        const p = profiles[b.dataset.del];
+        if (!p) return;
+        if (!window.confirm('להסיר את ' + p.name + ' מהמכשיר הזה?\nההתקדמות שלה שנשמרה במכשיר תימחק.')) return;
+        delete profiles[p.code];
+        LS.set('tb_profiles', profiles);
+        if (me && me.code === p.code) { aStop(); me = null; LS.set('tb_current', ''); }
+        viewTeacher();
+        toast('השם הוסר מהמכשיר');
+      };
+    });
   }
 
   /* ================= ניתוב ================= */

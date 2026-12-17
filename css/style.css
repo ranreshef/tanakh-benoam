@@ -273,6 +273,8 @@ a.st:hover { transform: scale(1.08); }
 
 /* ---------- מורה ---------- */
 .plain { margin: 0; padding: 0; list-style: none; } .plain li + li { margin-top: 8px; }
+.devlist li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.devlist li .btn { min-height: 40px; padding: 4px 16px; color: var(--clay); }
 .tbl { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; font-size: 15px; }
 th, td { text-align: start; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
