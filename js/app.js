@@ -160,7 +160,7 @@
       $('#plCur').textContent = fmt(audio.currentTime || 0);
       if (ok) $('#plSeek').value = Math.round(audio.currentTime / d * 1000);
     }
-    $('#plSrc').textContent = aKind === 'mamre' ? 'הקראה: מכון ממרא' : 'הקראה: 929';
+    $('#plSrc').textContent = aKind === 'mamre' ? 'ההקראה מתוך אתר מכון ממרא' : 'ההקראה מתוך אתר 929 – תנ"ך ביחד';
     $('#plRate').textContent = 'מהירות ×' + RATES[rateI];
     const m = $('#plMsg'); m.hidden = !aFailed;
   }
@@ -385,7 +385,7 @@
         '<div><p class="ch-sub">' + TB.BOOK + ' · ' + chName(n) + ' · ' + era.long + '</p><h1>' + esc(title(n)) + '</h1></div>' +
       '</section>' +
       '<section class="card player" aria-label="נגן ההקראה">' +
-        '<div class="pl-head"><b>🎧 מאזינות לפרק</b><span id="plSrc">הקראה: 929</span></div>' +
+        '<div class="pl-head"><b>🎧 מאזינות לפרק</b></div>' +
         '<div class="pl-row">' +
           '<button type="button" class="pl-play" id="plPlay">▶</button>' +
           '<div class="pl-mid"><input type="range" id="plSeek" min="0" max="1000" value="0" aria-label="מיקום בהקראה">' +
@@ -394,6 +394,7 @@
         '<div class="pl-ctl"><button type="button" id="plBack" aria-label="15 שניות אחורה">↺ 15</button>' +
           '<button type="button" id="plRate" dir="rtl">מהירות ×1</button>' +
           '<button type="button" id="plFwd" aria-label="15 שניות קדימה">15 ↻</button></div>' +
+        '<p class="pl-credit" id="plSrc">ההקראה מתוך אתר 929 – תנ"ך ביחד</p>' +
         '<p class="pl-msg" id="plMsg" hidden>לא הצלחנו לטעון את ההקראה כרגע. בדקי את החיבור לאינטרנט ונסי שוב – ובינתיים אפשר לקרוא את הפרק כאן למטה.</p>' +
       '</section>' +
       '<section class="card text">' +
