@@ -169,6 +169,7 @@ a.tile:hover { transform: translateY(-2px); border-color: var(--gold); box-shado
 .pl-ctl { display: flex; gap: 8px; justify-content: center; direction: ltr; }
 .pl-ctl button { min-height: 40px; padding: 4px 14px; border-radius: 99px; border: 1.5px solid rgba(255,255,255,.3); background: transparent; color: #fff; font-size: 14.5px; font-weight: 500; }
 .pl-ctl button:hover { background: rgba(255,255,255,.12); }
+.pl-wait { text-align: center; font-size: 15px; font-weight: 600; }
 .pl-credit { text-align: center; font-size: 13px; opacity: .75; }
 .pl-msg { background: rgba(255,255,255,.12); border-radius: 12px; padding: 10px 12px; font-size: 15px; }
 
@@ -199,6 +200,7 @@ a.tile:hover { transform: translateY(-2px); border-color: var(--gold); box-shado
 .finish .tiny { margin-top: 8px; }
 .sticker-card { display: flex; align-items: center; gap: 16px; text-align: start; background: var(--gold-l); border: 2px solid var(--gold); border-radius: var(--r); padding: 16px; }
 .sticker { flex: none; width: 84px; height: 84px; border-radius: 50%; background: #fff; border: 3px dashed var(--gold); display: grid; place-items: center; font-size: 44px; }
+.st-name { font-size: 15px; opacity: .85; margin-top: 2px; }
 .sticker-card.fresh .sticker { animation: pop .6s cubic-bezier(.3,1.6,.5,1); }
 @keyframes pop { from { transform: scale(.2) rotate(-40deg); } }
 .pn { display: flex; justify-content: space-between; gap: 10px; }

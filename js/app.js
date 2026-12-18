@@ -137,42 +137,169 @@
     document.title = (docTitle ? docTitle + ' · ' : '') + 'תנ"ך בנועם';
   }
 
-  /* ---------- נגן ההקראה ---------- */
+  /* ---------- נגן ההקראה ----------
+     השרת של 929 לא מאפשר לדפדפן לדלג בתוך קובץ שמתנגן ישירות ממנו.
+     לכן, בלחיצה על "נגן" מתחילים לנגן מיד מהשרת, ובמקביל מורידים את הקובץ השלם.
+     כשההורדה מסתיימת עוברים לנגן מהעותק שירד, ואז אפשר לדלג קדימה ואחורה בחופשיות. */
   const audio = new Audio();
   audio.preload = 'none';
   const RATES = [1, 1.25, 1.5, 0.75];
   let rateI = 0, aCh = 0, aKind = '', aWant = false, aSaved = 0, seeking = false, aFailed = false;
+  let aBlob = null,     // כתובת העותק שירד (אם ירד)
+      aCtrl = null,     // ההורדה שרצה כרגע
+      aPct = 0,         // אחוז ההורדה; -1 = ההורדה נכשלה
+      aFull = false,    // מנגנים מהעותק שירד
+      aDead = false,    // הניגון הישיר נכשל, מחכים לעותק שיורד
+      aPending = null,  // נקודה שביקשו לדלג אליה, ומחכה לסוף ההורדה
+      aGoto = 0,        // נקודה לקפוץ אליה ברגע שהעותק ייטען בנגן
+      aResume = 0;      // איפה הפסיקה בפעם הקודמת
+
+  const setRate = () => { audio.defaultPlaybackRate = audio.playbackRate = RATES[rateI]; };
+  const setPending = v => { aPending = v; audio.muted = v != null; };
+  const aPos = () => (aPending != null ? aPending : (audio.currentTime || 0));
+  const aOn = () => !aFailed && (!audio.paused || (aDead && aWant));
 
   function aLoad(n) {
-    aCh = n; aKind = '929'; aWant = false; aFailed = false;
+    if (aCtrl) aCtrl.abort();
+    aCtrl = null;
+    if (aBlob) { URL.revokeObjectURL(aBlob); aBlob = null; }
+    aCh = n; aKind = '929'; aWant = false; aFailed = false; aFull = false; aDead = false; aGoto = 0; aPct = 0; aSaved = 0;
+    setPending(null);
+    aResume = me && me.pos[n] > 5 ? me.pos[n] : 0;
+    audio.preload = 'none';
     audio.src = TB.url929(n);
-    audio.defaultPlaybackRate = audio.playbackRate = RATES[rateI];
+    setRate();
   }
   function aStop() { aWant = false; if (!audio.paused) audio.pause(); }
+
+  /* 929 לא זמין – עוברים להקראה של מכון ממרא */
+  function toMamre() {
+    if (aCtrl) aCtrl.abort();
+    aCtrl = null; aFull = false; aDead = false; aGoto = 0;
+    setPending(null);
+    aKind = 'mamre';
+    audio.preload = 'none';
+    audio.src = TB.urlMamre(aCh);
+    setRate();
+    if (aWant) audio.play().catch(() => {});
+  }
+
+  /* מורידים את הקובץ השלם ברקע */
+  function aNeed() {
+    if (aKind === '929' && !aFull && !aCtrl && aPct !== -1 && window.fetch && window.AbortController) aFetch(aCh);
+  }
+  async function aFetch(n) {
+    const ctrl = aCtrl = new AbortController();
+    try {
+      const r = await fetch(TB.url929(n), { signal: ctrl.signal });
+      if (!r.ok) throw new Error('status ' + r.status);
+      const total = +r.headers.get('Content-Length') || 0;
+      let blob;
+      if (r.body && r.body.getReader) {
+        const reader = r.body.getReader(), parts = [];
+        let got = 0;
+        for (;;) {
+          const x = await reader.read();
+          if (x.done) break;
+          parts.push(x.value); got += x.value.length;
+          if (total && aCtrl === ctrl) {
+            const pct = Math.min(99, Math.floor(got / total * 100));
+            if (pct !== aPct) { aPct = pct; aUI(); }
+          }
+        }
+        blob = new Blob(parts, { type: 'audio/mpeg' });
+      } else {
+        blob = await r.blob();
+        blob = blob.slice(0, blob.size, 'audio/mpeg');
+      }
+      if (aCtrl !== ctrl || aCh !== n) return;
+      if (!blob.size) throw new Error('empty');
+      aCtrl = null; aPct = 100;
+      aBlob = URL.createObjectURL(blob);
+      aSwap();
+    } catch (e) {
+      if (aCtrl !== ctrl) return;
+      /* ההורדה נכשלה – ממשיכים לנגן ישירות מהשרת, בלי דילוגים */
+      aCtrl = null; aPct = -1;
+      if (aDead) toMamre();
+      else if (aPending != null) { setPending(null); toast('לא הצלחנו לדלג כרגע, נסי שוב בעוד רגע'); }
+    }
+    aUI();
+  }
+  /* עוברים לנגן מהעותק שירד, באותה נקודה */
+  function aSwap() {
+    if (aKind !== '929' || aFull || !aBlob) return;
+    const cur = aDead ? 0 : (audio.currentTime || 0);
+    aGoto = aPending != null ? aPending : (cur < 1 && aResume ? aResume : cur);
+    aResume = 0; aDead = false;
+    setPending(null);
+    aFull = true;
+    audio.preload = 'auto';
+    audio.src = aBlob;
+    setRate();
+    if (aWant) audio.play().catch(() => {});
+    else audio.load();
+  }
+
+  function canSeek(t) {
+    const s = audio.seekable;
+    for (let i = 0; i < s.length; i++) if (t >= s.start(i) && t <= s.end(i)) return true;
+    return false;
+  }
+  function aSeek(t) {
+    const d = audio.duration, ok = isFinite(d) && d > 0;
+    t = Math.max(0, ok ? Math.min(d - 1, t) : t);
+    if (Math.abs(t - aPos()) < 0.5) return;
+    if (aFull) {
+      if (ok) audio.currentTime = t; else aGoto = t;
+    } else if (aKind === 'mamre') {
+      if (ok) audio.currentTime = t;
+    } else if (ok && !aDead && canSeek(t)) {
+      setPending(null); audio.currentTime = t;
+    } else {
+      if (aPct === -1) aPct = 0;
+      aNeed();
+      if (aCtrl) setPending(t);   // נקפוץ לשם כשההורדה תסתיים
+    }
+    aUI();
+  }
+
   function aUI() {
     const p = $('#plPlay'); if (!p) return;
-    p.textContent = audio.paused ? '▶' : '❚❚';
-    p.setAttribute('aria-label', audio.paused ? 'הפעלת ההקראה' : 'השהיית ההקראה');
-    p.classList.toggle('playing', !audio.paused);
+    const on = aOn();
+    p.textContent = on ? '❚❚' : '▶';
+    p.setAttribute('aria-label', on ? 'השהיית ההקראה' : 'הפעלת ההקראה');
+    p.classList.toggle('playing', on);
     const d = audio.duration, ok = isFinite(d) && d > 0;
     $('#plDur').textContent = ok ? fmt(d) : '--:--';
     if (!seeking) {
-      $('#plCur').textContent = fmt(audio.currentTime || 0);
-      if (ok) $('#plSeek').value = Math.round(audio.currentTime / d * 1000);
+      $('#plCur').textContent = fmt(aPos());
+      if (ok) $('#plSeek').value = Math.round(Math.min(1, aPos() / d) * 1000);
     }
     $('#plSrc').textContent = aKind === 'mamre' ? 'ההקראה מתוך אתר מכון ממרא' : 'ההקראה מתוך אתר 929 – תנ"ך ביחד';
     $('#plRate').textContent = 'מהירות ×' + RATES[rateI];
-    const m = $('#plMsg'); m.hidden = !aFailed;
+    $('#plMsg').hidden = !aFailed;
+    const wait = aPending != null || (aDead && aWant), w = $('#plWait');
+    w.hidden = !wait;
+    if (wait) w.textContent = 'עוד רגע, ההקראה נטענת…' + (aPct > 0 ? ' ' + aPct + '%' : '');
   }
   ['play', 'pause', 'durationchange', 'seeked'].forEach(ev => audio.addEventListener(ev, aUI));
   audio.addEventListener('loadedmetadata', () => {
-    const p = me && me.pos[aCh];
-    if (p > 5 && p < audio.duration - 15) audio.currentTime = p;
+    const d = audio.duration;
+    if (aFull) {
+      if (aGoto > 0 && aGoto < d - 1) audio.currentTime = aGoto;
+      aGoto = 0;
+    } else if (aKind === 'mamre') {
+      if (aResume > 5 && aResume < d - 15) audio.currentTime = aResume;
+      aResume = 0;
+    }
     aUI();
   });
   audio.addEventListener('timeupdate', () => {
     aUI();
-    if (me && aCh && Math.abs(audio.currentTime - aSaved) > 5) { aSaved = audio.currentTime; me.pos[aCh] = Math.floor(aSaved); save(); }
+    if (me && aCh && aPending == null && Math.abs(audio.currentTime - aSaved) > 5) {
+      aSaved = audio.currentTime; me.pos[aCh] = Math.floor(aSaved); save();
+    }
   });
   audio.addEventListener('ended', () => {
     aWant = false;
@@ -183,30 +310,31 @@
   });
   audio.addEventListener('error', () => {
     if (!aCh) return;
-    if (aKind === '929') {
-      aKind = 'mamre';
-      audio.src = TB.urlMamre(aCh);
-      audio.defaultPlaybackRate = audio.playbackRate = RATES[rateI];
-      if (aWant) audio.play().catch(() => {});
-    } else { aFailed = true; aWant = false; }
+    if (aKind === '929' && !aFull && aCtrl) aDead = true;   // הניגון הישיר נכשל – מחכים לעותק שיורד
+    else if (aKind === '929') toMamre();
+    else { aFailed = true; aWant = false; audio.pause(); }
     aUI();
   });
 
   function bindPlayer() {
     $('#plPlay').onclick = () => {
-      if (audio.paused) {
-        if (audio.error || aFailed) { const n = aCh; aLoad(n); }
-        aWant = true; aFailed = false; audio.play().catch(() => {});
-      }
-      else { aWant = false; audio.pause(); }
+      if (!aOn()) {
+        if ((audio.error && !aDead) || aFailed) aLoad(aCh);
+        if (aPct === -1) aPct = 0;
+        aNeed();
+        /* ממשיכות מאיפה שהפסיקה: מחכים בשקט לסוף ההורדה וקופצים לשם */
+        if (aKind === '929' && !aFull && aCtrl && aResume && aPending == null && (audio.currentTime || 0) < 1) { setPending(aResume); aResume = 0; }
+        aWant = true; aFailed = false;
+        if (!aDead) audio.play().catch(() => {});
+      } else { aWant = false; audio.pause(); }
       aUI();
     };
     const seek = $('#plSeek');
     seek.oninput = () => { seeking = true; const d = audio.duration; if (isFinite(d) && d > 0) $('#plCur').textContent = fmt(seek.value / 1000 * d); };
-    seek.onchange = () => { const d = audio.duration; if (isFinite(d) && d > 0) audio.currentTime = seek.value / 1000 * d; seeking = false; };
-    $('#plBack').onclick = () => { audio.currentTime = Math.max(0, (audio.currentTime || 0) - 15); };
-    $('#plFwd').onclick = () => { const d = audio.duration; if (isFinite(d)) audio.currentTime = Math.min(d - 1, audio.currentTime + 15); };
-    $('#plRate').onclick = () => { rateI = (rateI + 1) % RATES.length; audio.defaultPlaybackRate = audio.playbackRate = RATES[rateI]; aUI(); };
+    seek.onchange = () => { seeking = false; const d = audio.duration; if (isFinite(d) && d > 0) aSeek(seek.value / 1000 * d); else aUI(); };
+    $('#plBack').onclick = () => aSeek(aPos() - 15);
+    $('#plFwd').onclick = () => aSeek(aPos() + 15);
+    $('#plRate').onclick = () => { rateI = (rateI + 1) % RATES.length; setRate(); aUI(); };
     aUI();
   }
 
@@ -394,6 +522,7 @@
         '<div class="pl-ctl"><button type="button" id="plBack" aria-label="15 שניות אחורה">↺ 15</button>' +
           '<button type="button" id="plRate" dir="rtl">מהירות ×1</button>' +
           '<button type="button" id="plFwd" aria-label="15 שניות קדימה">15 ↻</button></div>' +
+        '<p class="pl-wait" id="plWait" hidden></p>' +
         '<p class="pl-credit" id="plSrc">ההקראה מתוך אתר 929 – תנ"ך ביחד</p>' +
         '<p class="pl-msg" id="plMsg" hidden>לא הצלחנו לטעון את ההקראה כרגע. בדקי את החיבור לאינטרנט ונסי שוב – ובינתיים אפשר לקרוא את הפרק כאן למטה.</p>' +
       '</section>' +
@@ -456,6 +585,7 @@
         const nx = n < N && isOpen(n + 1) ? n + 1 : 0;
         fin.innerHTML = '<div class="sticker-card' + (fresh ? ' fresh' : '') + '"><div class="sticker" aria-hidden="true">' + emo(n) + '</div>' +
           '<div><b>' + (fresh ? 'כל הכבוד! מדבקה חדשה נוספה לאוסף שלך' : 'הפרק הזה כבר באוסף שלך ✓') + '</b>' +
+          '<div class="st-name">המדבקה של ' + chName(n) + ': ' + esc(title(n)) + '</div>' +
           '<div class="row">' + (nx ? '<a class="btn primary" href="#/p/' + nx + '">לפרק הבא ←</a>' : '') +
           '<a class="btn soft" href="#/me">לאוסף שלי</a></div></div></div>';
       } else {
