@@ -16,7 +16,9 @@
   const range = (a, b) => { const r = []; for (let i = a; i <= b; i++) r.push(i); return r; };
   const title = n => TB.TITLES[n - 1];
   const emo = n => TB.EMOJI[n - 1];
-  const chName = n => 'פרק ' + TB.heb(n);
+  const chName = n => TB.chName(n);     // מלכים א' פרק ג'
+  const chShort = n => TB.chShort(n);   // מל"א ג'
+  const BK = TB.KEY;                    // הספר שנלמד עכשיו
   const fmt = s => { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 
   /* ---------- שמירה במכשיר ---------- */
@@ -25,7 +27,17 @@
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? (k in mem ? mem[k] : d) : JSON.parse(v); } catch (e) { return k in mem ? mem[k] : d; } },
     set(k, v) { mem[k] = v; try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* גלישה פרטית – נשמר בזיכרון בלבד */ } }
   };
+  /* ההתקדמות נשמרת לכל ספר בנפרד (books). פרופיל ישן, מלפני שהיו כמה ספרים, שייך לחומש בראשית.
+     השדות done / stars / pos מצביעים תמיד על הספר הנוכחי. */
+  function norm(p) {
+    if (!p.books) p.books = { gen: { done: p.done || {}, stars: p.stars || {}, pos: p.pos || {} } };
+    if (!p.books[BK]) p.books[BK] = { done: {}, stars: {}, pos: {} };
+    const b = p.books[BK];
+    p.done = b.done; p.stars = b.stars; p.pos = b.pos;
+    return p;
+  }
   let profiles = LS.get('tb_profiles', {}) || {};
+  Object.keys(profiles).forEach(k => norm(profiles[k]));
   let me = profiles[LS.get('tb_current', '')] || null;
 
   function save() {
@@ -34,7 +46,7 @@
     LS.set('tb_profiles', profiles);
     LS.set('tb_current', me.code);
   }
-  function blank(code, name) { return { code, name, done: {}, stars: {}, pos: {}, wins: 0, joined: Date.now() }; }
+  function blank(code, name) { return norm({ code, name, books: {}, wins: 0, joined: Date.now() }); }
   function newProfile(name) {
     let code;
     do { code = TB.CODE_WORDS[rnd(TB.CODE_WORDS.length)] + '-' + (100 + rnd(900)); } while (profiles[code]);
@@ -49,7 +61,7 @@
   function report(event, chapter, stars) {
     if (!CFG.SHEET_ENDPOINT || !me) return;
     const q = LS.get('tb_queue', []);
-    q.push({ code: me.code, name: me.name, event, chapter: chapter || '', stars: stars == null ? '' : stars, t: Date.now() });
+    q.push({ code: me.code, name: me.name, book: BK, event, chapter: chapter || '', stars: stars == null ? '' : stars, t: Date.now() });
     LS.set('tb_queue', q.slice(-200));
     flush();
   }
@@ -67,7 +79,7 @@
     flushing = false;
   }
   async function restore(code) {
-    const r = await fetch(CFG.SHEET_ENDPOINT + '?code=' + encodeURIComponent(code));
+    const r = await fetch(CFG.SHEET_ENDPOINT + '?book=' + BK + '&code=' + encodeURIComponent(code));
     const j = await r.json();
     if (!j || !j.ok || !j.name) return false;
     const p = profiles[code] || blank(code, j.name);
@@ -156,7 +168,8 @@
 
   const setRate = () => { audio.defaultPlaybackRate = audio.playbackRate = RATES[rateI]; };
   const setPending = v => { aPending = v; audio.muted = v != null; };
-  const aPos = () => (aPending != null ? aPending : (audio.currentTime || 0));
+  const aPos = () => (aPending != null ? aPending : (audio.currentTime || (aNative() && !(audio.duration > 0) ? aResume : 0) || 0));
+  const aNative = () => aKind === 'mamre' || !TB.BLOB_SEEK;   // השרת תומך בדילוג רגיל
   const aOn = () => !aFailed && (!audio.paused || (aDead && aWant));
 
   function aLoad(n) {
@@ -186,7 +199,7 @@
 
   /* מורידים את הקובץ השלם ברקע */
   function aNeed() {
-    if (aKind === '929' && !aFull && !aCtrl && aPct !== -1 && window.fetch && window.AbortController) aFetch(aCh);
+    if (TB.BLOB_SEEK && aKind === '929' && !aFull && !aCtrl && aPct !== -1 && window.fetch && window.AbortController) aFetch(aCh);
   }
   async function aFetch(n) {
     const ctrl = aCtrl = new AbortController();
@@ -252,8 +265,8 @@
     if (Math.abs(t - aPos()) < 0.5) return;
     if (aFull) {
       if (ok) audio.currentTime = t; else aGoto = t;
-    } else if (aKind === 'mamre') {
-      if (ok) audio.currentTime = t;
+    } else if (aNative()) {
+      if (ok) audio.currentTime = t; else aResume = t;   // עוד לא נטען – נקפוץ לשם כשייטען
     } else if (ok && !aDead && canSeek(t)) {
       setPending(null); audio.currentTime = t;
     } else {
@@ -276,7 +289,7 @@
       $('#plCur').textContent = fmt(aPos());
       if (ok) $('#plSeek').value = Math.round(Math.min(1, aPos() / d) * 1000);
     }
-    $('#plSrc').textContent = aKind === 'mamre' ? 'ההקראה מתוך אתר מכון ממרא' : 'ההקראה מתוך אתר 929 – תנ"ך ביחד';
+    $('#plSrc').textContent = aKind === 'mamre' ? 'ההקראה מתוך אתר מכון ממרא' : 'ההקראה מתוך אתר 929 – תנ"ך ביחד' + (TB.TXT.reader ? ' · ' + TB.TXT.reader : '');
     $('#plRate').textContent = 'מהירות ×' + RATES[rateI];
     $('#plMsg').hidden = !aFailed;
     const wait = aPending != null || (aDead && aWant), w = $('#plWait');
@@ -289,7 +302,7 @@
     if (aFull) {
       if (aGoto > 0 && aGoto < d - 1) audio.currentTime = aGoto;
       aGoto = 0;
-    } else if (aKind === 'mamre') {
+    } else if (aNative()) {
       if (aResume > 5 && aResume < d - 15) audio.currentTime = aResume;
       aResume = 0;
     }
@@ -382,7 +395,7 @@
     const open = isOpen(n), done = !!me.done[n];
     const inner =
       '<span class="t-emo" aria-hidden="true">' + (open ? emo(n) : '🔒') + '</span>' +
-      '<span class="t-num">' + chName(n) + '</span>' +
+      '<span class="t-num">' + chShort(n) + '</span>' +
       '<span class="t-title">' + esc(title(n)) + '</span>';
     if (!open) return '<div class="tile locked">' + inner + '<span class="t-when">ייפתח בשבוע ' + weekOf(n) + '</span></div>';
     return '<a class="tile' + (done ? ' done' : '') + '" href="#/p/' + n + '">' + inner + (done ? '<span class="t-badge" aria-label="הושלם">✓</span>' : '') + '</a>';
@@ -395,7 +408,7 @@
     chrome('');
     const list = Object.keys(profiles).map(k => profiles[k]);
     let h = '<section class="welcome card"><div class="hero-emoji" aria-hidden="true">📖</div><h1>תנ"ך בנועם</h1>' +
-      '<p class="lead">מסע בסיפורי התנ"ך – מתחילות בבראשית!</p>';
+      '<p class="lead">' + esc(TB.TXT.lead) + '</p>';
     if (list.length && mode !== 'new') {
       h += '<h2>מי לומדת עכשיו?</h2><div class="who-list">' +
         list.map(p => '<button type="button" class="btn soft big" data-pick="' + esc(p.code) + '">' + esc(p.name) + '</button>').join('') +
@@ -445,10 +458,10 @@
     const sc = sched(), dc = doneCount(), nx = nextChapter();
     const pct = Math.round(dc / N * 100);
     let h = '<section class="hello"><div class="hello-txt"><h1>שלום, ' + esc(me.name) + '! 👋</h1>' +
-      '<p>' + (dc === 0 ? 'מוכנה לצאת למסע? מתחילות מבריאת העולם.' : dc >= N ? 'סיימת את כל חומש בראשית – אלופה!' : 'כבר ' + dc + ' פרקים באוסף שלך. ממשיכות!') + '</p></div>' +
+      '<p>' + (dc === 0 ? esc(TB.TXT.start) : dc >= N ? 'סיימת את כל ' + TB.BOOK_LONG + ' – אלופה!' : 'כבר ' + dc + ' פרקים באוסף שלך. ממשיכות!') + '</p></div>' +
       '<div class="ring" style="--p:' + pct + '" role="img" aria-label="' + dc + ' פרקים מתוך ' + N + '"><b>' + dc + '</b><span>מתוך ' + N + '</span></div></section>';
 
-    if (nx) h += '<a class="btn primary big cont" href="#/p/' + nx + '"><span aria-hidden="true">▶</span> ' + (dc ? 'ממשיכות' : 'מתחילות') + ': ' + chName(nx) + ' – ' + esc(title(nx)) + '</a>';
+    if (nx) h += '<a class="btn primary big cont" href="#/p/' + nx + '"><span aria-hidden="true">▶</span> ' + (dc ? 'ממשיכות' : 'מתחילות') + ': ' + chShort(nx) + ' – ' + esc(title(nx)) + '</a>';
     else h += '<a class="btn gold big cont" href="#/games">🎉 סיימת את כל הפרקים הפתוחים! בואי לשחק באלופות התנ"ך</a>';
 
     /* הפרקים של השבוע (או, במצב תצוגה, ארבעת הפרקים הבאים של התלמידה) */
@@ -460,11 +473,11 @@
     }
     if (wShow) h += '<section class="block"><h2>' + wHead + '</h2><div class="grid week">' + range(wFrom, wTo).map(tile).join('') + '</div></section>';
 
-    h += '<section class="block"><h2>מפת המסע – חומש בראשית</h2>';
+    h += '<section class="block"><h2>מפת המסע – ' + TB.BOOK_LONG + '</h2>';
     TB.ERAS.forEach(er => {
       const d = range(er.from, er.to).filter(n => me.done[n]).length;
       h += '<div class="era" style="--era:' + er.color + '"><h3><span aria-hidden="true">' + er.icon + '</span> ' + er.long +
-        ' <small>פרקים ' + TB.heb(er.from) + '–' + TB.heb(er.to) + ' · ' + d + '/' + (er.to - er.from + 1) + '</small></h3>' +
+        ' <small>' + TB.rangeName(er.from, er.to) + ' · ' + d + '/' + (er.to - er.from + 1) + '</small></h3>' +
         '<div class="grid">' + range(er.from, er.to).map(tile).join('') + '</div></div>';
     });
     h += '</section>';
@@ -475,9 +488,21 @@
   const textCache = {};
   async function loadText(n) {
     if (textCache[n]) return textCache[n];
-    const r = await fetch('data/gen/' + n + '.json');
+    const r = await fetch(TB.DIR + n + '.json');
     if (!r.ok) throw new Error('text ' + r.status);
     return (textCache[n] = await r.json());
+  }
+  /* הסברים בעברית פשוטה וכותרות ביניים (אם יש לספר) – חסרונם לא מפריע לקריאה */
+  const xCache = {};
+  async function loadX(n) {
+    if (!TB.HAS_X) return null;
+    if (xCache[n]) return xCache[n];
+    try {
+      const r = await fetch(TB.DIR + 'x/' + n + '.json');
+      if (!r.ok) return null;
+      const j = await r.json();
+      return (xCache[n] = j && Array.isArray(j.e) ? j : null);
+    } catch (e) { return null; }
   }
 
   function viewChapter(n) {
@@ -494,13 +519,14 @@
     let strip = '';
     for (let i = 1; i <= N; i++) {
       const cls = 'chip' + (i === n ? ' cur' : '') + (me.done[i] ? ' done' : '') + (isOpen(i) ? '' : ' locked');
-      const inner = '<b>' + TB.heb(i) + '</b><span>' + esc(title(i)) + '</span>';
+      const inner = '<b>' + TB.chNum(i) + '</b><span>' + esc(title(i)) + '</span>';
+      if (TB.PARTS.length > 1) TB.PARTS.forEach(p => { if (p.from === i) strip += '<span class="chip part">' + p.name + '</span>'; });
       strip += isOpen(i) && i !== n ? '<a class="' + cls + '" href="#/p/' + i + '">' + inner + '</a>'
         : '<span class="' + cls + '"' + (i === n ? ' aria-current="page"' : '') + '>' + inner + '</span>';
     }
     /* פס התקופות – איפה אנחנו בציר הזמן */
-    const bar = TB.ERAS.map((er, i) => '<span class="seg' + (i === ei ? ' on' : '') + '" style="flex:' + (er.to - er.from + 1) + ';--era:' + er.color + '">' + er.name + '</span>').join('');
-    const mark = ((n - 0.5) / N * 100).toFixed(1);
+    const bar = TB.ERAS.map((er, i) => '<span class="seg' + (i === ei ? ' on' : '') + '" style="--era:' + er.color + '">' + er.name + '</span>').join('');
+    const mark = ((ei + (n - era.from + 0.5) / (era.to - era.from + 1)) / TB.ERAS.length * 100).toFixed(1);
 
     const st = me.stars[n];
     app.innerHTML =
@@ -510,7 +536,7 @@
       '</nav>' +
       '<section class="ch-hero" style="--era:' + era.color + '">' +
         '<div class="ch-emo" aria-hidden="true">' + emo(n) + '</div>' +
-        '<div><p class="ch-sub">' + TB.BOOK + ' · ' + chName(n) + ' · ' + era.long + '</p><h1>' + esc(title(n)) + '</h1></div>' +
+        '<div><p class="ch-sub">' + chName(n) + ' · ' + era.long + '</p><h1>' + esc(title(n)) + '</h1></div>' +
       '</section>' +
       '<section class="card player" aria-label="נגן ההקראה">' +
         '<div class="pl-head"><b>🎧 מאזינות לפרק</b></div>' +
@@ -523,19 +549,20 @@
           '<button type="button" id="plRate" dir="rtl">מהירות ×1</button>' +
           '<button type="button" id="plFwd" aria-label="15 שניות קדימה">15 ↻</button></div>' +
         '<p class="pl-wait" id="plWait" hidden></p>' +
-        '<p class="pl-credit" id="plSrc">ההקראה מתוך אתר 929 – תנ"ך ביחד</p>' +
+        '<p class="pl-credit" id="plSrc"></p>' +
         '<p class="pl-msg" id="plMsg" hidden>לא הצלחנו לטעון את ההקראה כרגע. בדקי את החיבור לאינטרנט ונסי שוב – ובינתיים אפשר לקרוא את הפרק כאן למטה.</p>' +
       '</section>' +
       '<section class="card text">' +
         '<div class="text-head"><h2>📜 קוראות את הפרק</h2><div class="fsz"><button type="button" id="fMinus" aria-label="הקטנת הכתב">א−</button><button type="button" id="fPlus" aria-label="הגדלת הכתב">א+</button></div></div>' +
+        '<label class="xtog" id="xTog" hidden><input type="checkbox" id="xChk"><span class="sw" aria-hidden="true"></span><span>💡 הסבר בעברית פשוטה מתחת לכל פסוק</span></label>' +
         '<div class="psukim" id="psukim"><p class="muted">הפרק נטען…</p></div>' +
       '</section>' +
       '<section class="card quiz"><h2>✨ שלוש שאלות על הפרק</h2>' +
         '<p class="muted">רק בשביל הכיף – אפשר לנסות כמה פעמים שרוצים.</p><div id="quiz"></div></section>' +
       '<section class="finish" id="finish"></section>' +
       '<nav class="pn" aria-label="מעבר בין פרקים">' +
-        (n > 1 ? '<a class="btn soft" href="#/p/' + (n - 1) + '">→ ' + chName(n - 1) + '</a>' : '<span></span>') +
-        (n < N && isOpen(n + 1) ? '<a class="btn soft" href="#/p/' + (n + 1) + '">' + chName(n + 1) + ' ←</a>' : '<span></span>') +
+        (n > 1 ? '<a class="btn soft" href="#/p/' + (n - 1) + '">→ ' + chShort(n - 1) + '</a>' : '<span></span>') +
+        (n < N && isOpen(n + 1) ? '<a class="btn soft" href="#/p/' + (n + 1) + '">' + chShort(n + 1) + ' ←</a>' : '<span></span>') +
       '</nav>';
 
     /* מרכזים את הפרק הנוכחי ברצועה */
@@ -553,9 +580,29 @@
     setFs(fs);
     $('#fPlus').onclick = () => setFs(fs + 2);
     $('#fMinus').onclick = () => setFs(fs - 2);
-    loadText(n).then(vs => {
+    Promise.all([loadText(n), loadX(n)]).then(res => {
       if (!$('#psukim') || $('#psukim') !== ps) return;
-      ps.innerHTML = vs.map((v, i) => '<p><span class="vn">' + TB.heb(i + 1).replace(/['"]/g, '') + '</span>' + esc(v) + '</p>').join('');
+      const vs = res[0], x = res[1], ex = x && x.e.length === vs.length ? x.e : null;
+      const sec = {};
+      if (x && Array.isArray(x.s)) x.s.forEach(a => { sec[a[0]] = a[1]; });
+      let showX = LS.get('tb_expl', true) !== false;
+      function draw() {
+        let h = '';
+        vs.forEach((v, i) => {
+          if (sec[i + 1]) h += '<h3 class="sec">' + esc(sec[i + 1]) + '</h3>';
+          h += '<p><span class="vn">' + TB.heb(i + 1).replace(/['"]/g, '') + '</span>' + esc(v) + '</p>';
+          if (ex && showX && ex[i]) h += '<p class="xp">' + esc(ex[i]) + '</p>';
+        });
+        if (ex && showX && TB.TXT.xCredit) h += '<p class="x-credit">' + esc(TB.TXT.xCredit) + '</p>';
+        ps.innerHTML = h;
+        ps.classList.toggle('with-x', !!(ex && showX));
+      }
+      if (ex) {
+        const tog = $('#xTog'), chk = $('#xChk');
+        tog.hidden = false; chk.checked = showX;
+        chk.onchange = () => { showX = chk.checked; LS.set('tb_expl', showX); draw(); };
+      }
+      draw();
     }).catch(() => { ps.innerHTML = '<p class="muted">לא הצלחנו לטעון את הפסוקים. נסי לרענן את העמוד.</p>'; });
 
     /* שאלות */
@@ -609,17 +656,17 @@
     const curEra = TB.eraOf(cur);
     let h = '<h1 class="page-h">ציר הזמן</h1><section class="card"><h2>התמונה הגדולה של התנ"ך</h2><ol class="bigtl">';
     TB.BIG.forEach(b => {
-      const here = b.era === curEra, past = b.era != null && b.era < curEra, later = b.era == null;
+      const here = b.era === curEra, past = !!b.past || (b.era != null && b.era < curEra), later = b.era == null && !b.past;
       h += '<li class="' + (here ? 'here' : past ? 'past' : later ? 'later' : '') + '"><span class="dot"></span><div><b>' + b.t + '</b><small>' + b.s + '</small></div>' +
         (here ? '<em>אנחנו כאן</em>' : later ? '<em class="soon">בהמשך המסע</em>' : '') + '</li>';
     });
-    h += '</ol></section><section class="card"><h2>הסיפורים של חומש בראשית</h2>';
+    h += '</ol></section><section class="card"><h2>הסיפורים של ' + TB.BOOK_LONG + '</h2>';
     TB.ERAS.forEach(er => {
       h += '<div class="tl-era" style="--era:' + er.color + '"><h3><span aria-hidden="true">' + er.icon + '</span> ' + er.long + '</h3><ol class="tl">';
       range(er.from, er.to).forEach(n => {
         const open = isOpen(n);
         const cls = (me.done[n] ? 'done ' : '') + (n === cur ? 'here ' : '') + (open ? '' : 'locked');
-        const inner = '<span class="tl-emo" aria-hidden="true">' + (open ? emo(n) : '🔒') + '</span><span><b>' + esc(title(n)) + '</b><small>' + chName(n) + (me.done[n] ? ' · ✓' : '') + '</small></span>' + (n === cur ? '<em>אנחנו כאן</em>' : '');
+        const inner = '<span class="tl-emo" aria-hidden="true">' + (open ? emo(n) : '🔒') + '</span><span><b>' + esc(title(n)) + '</b><small>' + chShort(n) + (me.done[n] ? ' · ✓' : '') + '</small></span>' + (n === cur ? '<em>אנחנו כאן</em>' : '');
         h += '<li class="' + cls + '">' + (open ? '<a href="#/p/' + n + '">' + inner + '</a>' : '<div>' + inner + '</div>') + '</li>';
       });
       h += '</ol></div>';
@@ -651,7 +698,7 @@
   function gameQuiz() {
     chrome('games', 'חידון בזק');
     const all = [];
-    pool().forEach(n => (TB.Q[n] || []).forEach(a => all.push({ q: a[0], opts: a.slice(1), tag: chName(n) + ' · ' + title(n) })));
+    pool().forEach(n => (TB.Q[n] || []).forEach(a => all.push({ q: a[0], opts: a.slice(1), tag: chShort(n) + ' · ' + title(n) })));
     const items = shuffle(all).slice(0, 5);
     app.innerHTML = gameShell('חידון בזק ⚡', '<div id="quiz"></div>');
     runQuiz($('#quiz'), items, (s, t) => {
@@ -669,7 +716,7 @@
       app.innerHTML = gameShell('מי אמר? 💬', '<p class="lead center">המשחק הזה ייפתח אחרי שנלמד עוד כמה פרקים. 🙂</p><div class="row center"><a class="btn soft" href="#/games">משחק אחר</a></div>');
       return;
     }
-    const same = (a, b) => a === b || (/^אבר/.test(a) && /^אבר/.test(b));
+    const same = (a, b) => a === b || a.indexOf(b) >= 0 || b.indexOf(a) >= 0 || (/^אבר/.test(a) && /^אבר/.test(b));
     const items = qs.map(q => {
       const wrong = shuffle(TB.PEOPLE.filter(p => !same(p, q.who))).slice(0, 2);
       return { q: '"' + q.t + '"', opts: [q.who].concat(wrong), tag: 'מי אמר את המשפט הזה?' };
@@ -689,13 +736,13 @@
     const right = shuffle(p).slice(0, 4).sort((a, b) => a - b);
     let bank = shuffle(right), mine = [0, 0, 0, 0];
     if (bank.every((v, i) => v === right[i])) bank = bank.slice().reverse();
-    app.innerHTML = gameShell('מה קרה קודם? 🔢', '<p class="muted">לחצי על הסיפורים לפי הסדר שבו הם מופיעים בתורה – מהראשון עד האחרון.</p>' +
+    app.innerHTML = gameShell('מה קרה קודם? 🔢', '<p class="muted">' + esc(TB.TXT.order) + '</p>' +
       '<div class="o-mine" id="oMine"></div><div class="o-bank" id="oBank"></div><div class="q-fb" id="oFb"></div>');
     function draw(checked) {
       $('#oMine').innerHTML = mine.map((n, i) => {
         if (!n) return '<div class="o-slot"><i>' + (i + 1) + '</i></div>';
         const st = checked ? (n === right[i] ? ' ok' : ' no') : '';
-        return '<button type="button" class="o-slot full' + st + '" data-un="' + n + '"><i>' + (i + 1) + '</i><span>' + emo(n) + ' ' + esc(title(n)) + (checked ? ' <small>' + chName(n) + '</small>' : '') + '</span></button>';
+        return '<button type="button" class="o-slot full' + st + '" data-un="' + n + '"><i>' + (i + 1) + '</i><span>' + emo(n) + ' ' + esc(title(n)) + (checked ? ' <small>' + chShort(n) + '</small>' : '') + '</span></button>';
       }).join('');
       $('#oBank').innerHTML = bank.filter(n => mine.indexOf(n) < 0).map(n => '<button type="button" class="o-item" data-n="' + n + '">' + emo(n) + ' ' + esc(title(n)) + '</button>').join('');
       $$('[data-n]').forEach(b => { b.onclick = () => { mine[mine.indexOf(0)] = +b.dataset.n; $('#oFb').innerHTML = ''; draw(); check(); }; });
@@ -725,7 +772,7 @@
     let openIdx = [], matched = 0, moves = 0, busy = false;
     app.innerHTML = gameShell('זיכרון פרקים 🧠', '<p class="muted">הפכי שני קלפים: מספר של פרק והסיפור שמסופר בו.</p>' +
       '<div class="mem" id="mem">' + cards.map((c, i) => '<button type="button" class="m-card" data-i="' + i + '" aria-label="קלף הפוך">' +
-        '<span class="m-back" aria-hidden="true">?</span><span class="m-face ' + c.k + '">' + (c.k === 'num' ? '<small>פרק</small><b>' + TB.heb(c.n) + '</b>' : '<i>' + emo(c.n) + '</i>' + esc(title(c.n))) + '</span></button>').join('') + '</div><div class="q-fb" id="mFb"></div>');
+        '<span class="m-back" aria-hidden="true">?</span><span class="m-face ' + c.k + '">' + (c.k === 'num' ? '<small>' + (TB.PARTS.length > 1 ? TB.part(c.n) + ' · ' : '') + 'פרק</small><b>' + TB.chNum(c.n) + '</b>' : '<i>' + emo(c.n) + '</i>' + esc(title(c.n))) + '</span></button>').join('') + '</div><div class="q-fb" id="mFb"></div>');
     $$('.m-card').forEach(b => {
       b.onclick = () => {
         const i = +b.dataset.i;
@@ -762,11 +809,20 @@
       (CFG.SHEET_ENDPOINT ? 'כדאי לרשום את הקוד – איתו אפשר להמשיך גם ממכשיר אחר.' : 'זה הקוד שלך בחוג.') + '</small></div></section>' +
       '<section class="card"><h2>אלבום המדבקות <small>' + dc + ' מתוך ' + N + '</small></h2><div class="album">';
     for (let n = 1; n <= N; n++) {
+      if (TB.PARTS.length > 1) TB.PARTS.forEach(p => { if (p.from === n) h += '<h3 class="alb-part">' + p.name + '</h3>'; });
       h += me.done[n]
-        ? '<a class="st got" href="#/p/' + n + '" title="' + chName(n) + ' – ' + esc(title(n)) + '"><span>' + emo(n) + '</span><small>' + TB.heb(n) + '</small></a>'
-        : '<span class="st" title="' + chName(n) + '"><span>?</span><small>' + TB.heb(n) + '</small></span>';
+        ? '<a class="st got" href="#/p/' + n + '" title="' + chName(n) + ' – ' + esc(title(n)) + '"><span>' + emo(n) + '</span><small>' + TB.chNum(n) + '</small></a>'
+        : '<span class="st" title="' + chName(n) + '"><span>?</span><small>' + TB.chNum(n) + '</small></span>';
     }
-    h += '</div></section><section class="card"><h2>עוד</h2><div class="row">' +
+    h += '</div></section>';
+    /* מדבקות שנאספו בספרים קודמים – נשארות באלבום */
+    Object.keys(TB.PAST || {}).forEach(k => {
+      const got = me.books && me.books[k] ? Object.keys(me.books[k].done || {}).map(Number).filter(x => TB.PAST[k].emoji[x - 1]).sort((a, b) => a - b) : [];
+      if (!got.length) return;
+      h += '<section class="card"><h2>מדבקות מ' + TB.PAST[k].name + ' <small>' + got.length + '</small></h2><div class="album">' +
+        got.map(x => '<span class="st got"><span>' + TB.PAST[k].emoji[x - 1] + '</span><small>' + TB.heb(x) + '</small></span>').join('') + '</div></section>';
+    });
+    h += '<section class="card"><h2>עוד</h2><div class="row">' +
       '<button type="button" class="btn soft" id="switchUser">החלפת תלמידה במכשיר הזה</button></div>' +
       '<p class="tiny">ההתקדמות של כל תלמידה נשמרת בנפרד, ושום דבר לא נמחק.</p></section>';
     app.innerHTML = h;
@@ -797,10 +853,10 @@
     const fmtD = d => d.toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric', year: 'numeric' });
     let h = '<h1 class="page-h">עמוד המורה</h1><section class="card"><h2>מצב האתר</h2><ul class="plain">';
     h += sc.preview
-      ? '<li>🟡 <b>מצב תצוגה</b> – עוד לא הוגדר תאריך פתיחה, ולכן כל 50 הפרקים פתוחים.</li>'
+      ? '<li>🟡 <b>מצב תצוגה</b> – עוד לא הוגדר תאריך פתיחה, ולכן כל ' + N + ' הפרקים פתוחים.</li>'
       : (Date.now() < sc.start
-        ? '<li>🟢 החוג מתחיל ב־' + fmtD(sc.start) + '. כבר עכשיו פתוחים פרקים א\'–' + TB.heb(sc.open) + ', וכל יום ראשון נפתחים ' + PER + ' פרקים נוספים.</li>'
-        : '<li>🟢 החוג התחיל ב־' + fmtD(sc.start) + '. עכשיו <b>שבוע ' + sc.week + '</b>, פתוחים פרקים א\'–' + TB.heb(sc.open) + '.</li>');
+        ? '<li>🟢 החוג מתחיל ב־' + fmtD(sc.start) + '. כבר עכשיו פתוחים הפרקים ' + TB.rangeName(1, sc.open) + ', וכל יום ראשון נפתחים ' + PER + ' פרקים נוספים.</li>'
+        : '<li>🟢 החוג התחיל ב־' + fmtD(sc.start) + '. עכשיו <b>שבוע ' + sc.week + '</b>, פתוחים הפרקים ' + TB.rangeName(1, sc.open) + '.</li>');
     h += CFG.SHEET_ENDPOINT
       ? '<li>🟢 גיליון ההתקדמות מחובר – כל סיום פרק נרשם בגיליון שלך ב-Google Sheets.</li>'
       : '<li>🟡 גיליון ההתקדמות עוד לא מחובר – בינתיים ההתקדמות נשמרת רק במכשיר של כל תלמידה.</li>';
@@ -815,13 +871,13 @@
         '<button type="button" class="btn soft" data-del="' + esc(p.code) + '">הסרה</button></li>').join('') + '</ul>';
     h += '</section>';
 
-    h += '<section class="card"><h2>לוח הפרקים – ' + PER + ' פרקים בשבוע</h2><div class="tbl"><table><thead><tr><th>שבוע</th>' + (sc.preview ? '' : '<th>מתחיל ב־</th>') + '<th>פרקים</th><th>נושאים</th></tr></thead><tbody>';
+    h += '<section class="card"><h2>לוח הפרקים של ' + TB.BOOK_LONG + ' – ' + PER + ' פרקים בשבוע</h2><div class="tbl"><table><thead><tr><th>שבוע</th>' + (sc.preview ? '' : '<th>מתחיל ב־</th>') + '<th>פרקים</th><th>נושאים</th></tr></thead><tbody>';
     let cal = 0;
     for (let w = 1; (w - 1) * PER < N; w++) {
       const a = (w - 1) * PER + 1, b = Math.min(N, w * PER);
       let dt = '';
       if (!sc.preview) { while (sc.skip.has(cal)) cal++; dt = '<td>' + fmtD(new Date(sc.start.getTime() + cal * WEEK_MS)) + '</td>'; cal++; }
-      h += '<tr' + (!sc.preview && w === sc.week ? ' class="now"' : '') + '><td>' + w + '</td>' + dt + '<td>' + TB.heb(a) + '–' + TB.heb(b) + '</td><td>' + range(a, b).map(n => esc(title(n))).join(' · ') + '</td></tr>';
+      h += '<tr' + (!sc.preview && w === sc.week ? ' class="now"' : '') + '><td>' + w + '</td>' + dt + '<td>' + TB.rangeName(a, b) + '</td><td>' + range(a, b).map(n => esc(title(n))).join(' · ') + '</td></tr>';
     }
     h += '</tbody></table></div></section>';
 

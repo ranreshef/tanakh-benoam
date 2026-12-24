@@ -54,5 +54,24 @@ window.TB = (function () {
   /* מילים לקוד האישי */
   const CODE_WORDS = ["כוכב","רימון","תמר","זית","גפן","יונה","איילה","שושנה","נרקיס","ענבל","פעמון","לפיד","מעיין","כנרת","חרמון","תבור","ארז","דבש","שקד","נבל","כינור","ספיר","יהלום","זריחה"];
 
-  return { BOOK, TITLES, EMOJI, ERAS, BIG, url929, urlMamre, heb, eraOf, CODE_WORDS };
+  /* אותו ממשק כמו שאר הספרים (ראו js/books/kings.js) */
+  const PARTS = [{ name: "בראשית", short: "בראשית", from: 1, to: 50 }];
+  const chNum = n => heb(n);
+  const part = () => "בראשית";
+  const chName = n => "פרק " + heb(n);
+  const chShort = chName;
+  const rangeName = (a, b) => "פרקים " + heb(a) + (a === b ? "" : "–" + heb(b));
+  const TXT = {
+    lead: "מסע בסיפורי התנ\"ך – מתחילות בבראשית!",
+    start: "מוכנה לצאת למסע? מתחילות מבריאת העולם.",
+    order: "לחצי על הסיפורים לפי הסדר שבו הם מופיעים בתורה – מהראשון עד האחרון.",
+    reader: "", xCredit: ""
+  };
+
+  return {
+    KEY: "gen", BOOK, BOOK_LONG: "חומש בראשית", PARTS, TITLES, EMOJI, ERAS, BIG, PAST: {}, TXT, CODE_WORDS,
+    DIR: "data/gen/", HAS_X: false,
+    BLOB_SEEK: true,   // השרת של קובצי בראשית לא תומך בדילוג – מורידים את הקובץ ומנגנים ממנו
+    heb, chNum, part, chName, chShort, rangeName, url929, urlMamre, eraOf
+  };
 })();

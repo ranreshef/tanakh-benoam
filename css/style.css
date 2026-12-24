@@ -137,8 +137,8 @@ a.tile:hover { transform: translateY(-2px); border-color: var(--gold); box-shado
 /* ---------- פרק ---------- */
 .ctx { background: var(--paper); border: 1px solid var(--line); border-radius: var(--r); padding: 34px 0 10px; overflow: hidden; }
 .erabar { position: relative; margin: 0 14px 10px; }
-.segs { display: flex; gap: 3px; }
-.seg { background: color-mix(in srgb, var(--era) 16%, #fff); color: var(--era); font-size: 12.5px; font-weight: 700; text-align: center; padding: 5px 2px; border-radius: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.segs { display: flex; gap: 3px; align-items: stretch; }
+.seg { flex: 1; background: color-mix(in srgb, var(--era) 16%, #fff); color: var(--era); font-size: 12px; font-weight: 700; line-height: 1.2; text-align: center; padding: 5px 2px; border-radius: 8px; min-width: 0; display: flex; align-items: center; justify-content: center; }
 .seg.on { background: var(--era); color: #fff; }
 .mark { position: absolute; top: -9px; width: 0; height: 0; margin-inline-end: -7px; border: 7px solid transparent; border-top: 9px solid var(--gold); border-bottom: 0; }
 .mark em { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); font-style: normal; font-size: 11px; font-weight: 800; white-space: nowrap; background: var(--gold); color: var(--navy); padding: 0 7px; border-radius: 99px; }
@@ -150,6 +150,7 @@ a.tile:hover { transform: translateY(-2px); border-color: var(--gold); box-shado
 .chip.cur { background: var(--navy); border-color: var(--navy); width: 112px; }
 .chip.cur b { color: var(--gold); } .chip.cur span { color: #fff; font-weight: 700; font-size: 12.5px; }
 .chip.locked { opacity: .45; border-style: dashed; }
+.chip.part { width: auto; justify-content: center; padding: 6px 10px; border: 0; background: var(--navy); color: var(--gold); font-family: "Suez One", serif; font-size: 14px; white-space: nowrap; }
 
 .ch-hero { display: flex; align-items: center; gap: 14px; }
 .ch-emo { flex: none; width: 76px; height: 76px; border-radius: 22px; display: grid; place-items: center; font-size: 42px; background: color-mix(in srgb, var(--era) 14%, #fff); border: 2px solid var(--era); }
@@ -178,6 +179,20 @@ a.tile:hover { transform: translateY(-2px); border-color: var(--gold); box-shado
 .fsz button { min-width: 44px; min-height: 40px; border-radius: 12px; border: 1.5px solid var(--line); background: #fff; font-weight: 700; }
 .psukim { font-family: "Frank Ruhl Libre", "Times New Roman", serif; font-size: 22px; line-height: 1.9; }
 .psukim p { margin: 0 0 4px; }
+/* הסבר בעברית פשוטה מתחת לפסוק, כותרות ביניים, ומתג ההסברים */
+.psukim.with-x p { margin-bottom: 2px; }
+.psukim .xp { font-family: "Heebo", sans-serif; font-size: .74em; line-height: 1.55; color: var(--teal-d); background: color-mix(in srgb, var(--teal) 7%, #fff); border-inline-start: 3px solid var(--teal); border-radius: 10px 0 0 10px; padding: 5px 12px; margin: 0 0 14px; }
+.psukim .sec { font-family: "Heebo", sans-serif; font-size: .78em; font-weight: 800; color: var(--clay); margin: 20px 0 8px; padding-bottom: 4px; border-bottom: 2px solid var(--gold-l); }
+.psukim .sec:first-child { margin-top: 4px; }
+.psukim .x-credit { font-family: "Heebo", sans-serif; font-size: 13px; color: var(--muted); text-align: center; margin-top: 16px; }
+.xtog { display: flex; align-items: center; gap: 10px; margin: 10px 0 14px; padding: 10px 14px; border-radius: 14px; background: var(--gold-l); font-weight: 700; font-size: 15.5px; cursor: pointer; }
+.xtog[hidden] { display: none; }
+.xtog input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.xtog .sw { flex: none; position: relative; width: 46px; height: 26px; border-radius: 99px; background: #C9BEA8; transition: background .15s; }
+.xtog .sw::after { content: ""; position: absolute; top: 3px; inset-inline-start: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.xtog input:checked + .sw { background: var(--teal); }
+.xtog input:checked + .sw::after { transform: translateX(-20px); }
+.xtog input:focus-visible + .sw { outline: 3px solid var(--gold); outline-offset: 2px; }
 .vn { display: inline-block; min-width: 1.7em; margin-inline-end: 4px; font-family: "Heebo", sans-serif; font-size: .58em; font-weight: 700; color: var(--clay); vertical-align: .25em; }
 
 .q-step { font-size: 13.5px; font-weight: 700; color: var(--muted); }
@@ -267,6 +282,7 @@ a.tile:hover { transform: translateY(-2px); border-color: var(--gold); box-shado
 .code-box { text-align: center; border: 2px dashed var(--gold); background: var(--gold-l); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; }
 .code-box span { font-size: 14px; color: var(--muted); } .code-box b { font-family: "Suez One", serif; font-weight: 400; font-size: 28px; color: var(--navy); } .code-box small { font-size: 13.5px; color: var(--muted); }
 .album { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: 8px; }
+.alb-part { grid-column: 1 / -1; font-size: 15px; color: var(--muted); margin: 6px 0 0; }
 .st { aspect-ratio: 1 / 1; border-radius: 50%; border: 2px dashed var(--line); display: flex; flex-direction: column; align-items: center; justify-content: center; text-decoration: none; color: #C9BEA8; line-height: 1.05; }
 .st span { font-size: 22px; } .st small { font-size: 10.5px; font-weight: 700; }
 .st.got { border: 2px solid var(--gold); background: var(--gold-l); color: var(--ink); }
