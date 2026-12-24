@@ -110,14 +110,33 @@ begin
 end $$;
 
 -- המשך ממכשיר אחר: מקלידים את הקוד האישי ומקבלים את השם ואת ההתקדמות
+-- ניסיונות שגויים של קוד אישי (כדי שאי אפשר יהיה לנחש קודים של תלמידות).
+-- נשמר רק טביעה מעורבלת של הכתובת, והשורות נמחקות אחרי יום.
+create table if not exists public.tb_code_fails (at timestamptz not null default now(), who text not null default 'all');
+alter table public.tb_code_fails enable row level security;
+create index if not exists tb_code_fails_at on public.tb_code_fails(at);
+
+-- טעינה לפי קוד אישי. אחרי 30 קודים שגויים בשעה מאותה כתובת (או 300 בסך הכול) – נעילה לשעה.
 create or replace function public.tb_load(p_code text)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare
   v_code text := btrim(coalesce(p_code, ''));
   s tb_students%rowtype;
+  h json; v_ip text; v_who text;
 begin
+  begin h := nullif(current_setting('request.headers', true), '')::json; exception when others then h := null; end;
+  v_ip := coalesce(nullif(h->>'cf-connecting-ip', ''), nullif(btrim(split_part(coalesce(h->>'x-forwarded-for', ''), ',', 1)), ''));
+  v_who := case when v_ip is null then 'all' else md5('tb:' || v_ip) end;
+  if (v_ip is not null and (select count(*) from tb_code_fails where at > now() - interval '1 hour' and who = v_who) >= 30)
+     or (select count(*) from tb_code_fails where at > now() - interval '1 hour') >= 300 then
+    return jsonb_build_object('ok', false, 'locked', true);
+  end if;
   select * into s from tb_students where code = v_code;
-  if not found then return jsonb_build_object('ok', false); end if;
+  if not found then
+    delete from tb_code_fails where at < now() - interval '1 day';
+    insert into tb_code_fails(who) values (v_who);
+    return jsonb_build_object('ok', false);
+  end if;
   update tb_students set last_seen = now() where code = v_code;
   return jsonb_build_object('ok', true, 'name', s.name, 'uid', s.uid, 'books', tb_state_(v_code));
 end $$;

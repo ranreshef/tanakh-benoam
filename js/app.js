@@ -182,6 +182,7 @@
   async function restore(code) {
     if (CLOUD) {
       const j = await rpc('tb_load', { p_code: code });
+      if (j && j.locked) return 'locked';
       if (!j || !j.ok || !j.name) return false;
       const p = profiles[code] || blank(code, j.name);
       p.name = j.name;
@@ -587,7 +588,8 @@
       const msg = $('#cdMsg'); msg.textContent = 'מחפשים…';
       try {
         const ok = await restore(normCode($('#cd').value));
-        if (ok) { go('#/'); toast('מצאנו אותך, ' + me.name + '! ממשיכות 🎉'); }
+        if (ok === 'locked') msg.textContent = 'היו יותר מדי ניסיונות. נסי שוב בעוד שעה, או בקשי מהמורה.';
+        else if (ok) { go('#/'); toast('מצאנו אותך, ' + me.name + '! ממשיכות 🎉'); }
         else msg.textContent = 'לא מצאנו את הקוד הזה. בדקי שכתבת נכון, או בקשי מהמורה.';
       } catch (err) { msg.textContent = 'לא הצלחנו להתחבר כרגע. נסי שוב בעוד רגע.'; }
     };
