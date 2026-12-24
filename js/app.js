@@ -848,6 +848,18 @@
     ],
     seaNames: [['הים הגדול', 34.35, 32.25], ['ים המלח', 35.49, 31.42], ['ים כנרת', 35.59, 32.79]]
   };
+  /* ירושלים מקרוב: ציור סכמטי של העיר, הנחלים וההרים שסביבה */
+  const JGEO = {
+    win: [35.2235, 35.2475, 31.7640, 31.7845],
+    kidron: [[35.2392, 31.7845], [35.2390, 31.7810], [35.2387, 31.7780], [35.2380, 31.7755], [35.2372, 31.7730], [35.2366, 31.7705], [35.2360, 31.7677], [35.2372, 31.7655], [35.2392, 31.7640]],
+    hinnom: [[35.2262, 31.7805], [35.2266, 31.7765], [35.2270, 31.7730], [35.2280, 31.7703], [35.2302, 31.7688], [35.2332, 31.7680], [35.2360, 31.7677]],
+    david: [[35.2348, 31.7757], [35.2362, 31.7757], [35.2364, 31.7735], [35.2360, 31.7712], [35.2353, 31.7700], [35.2345, 31.7703], [35.2343, 31.7725], [35.2344, 31.7745]],
+    mount: [[35.2343, 31.7797], [35.2371, 31.7800], [35.2370, 31.7760], [35.2346, 31.7759]],
+    west: [[35.2343, 31.7797], [35.2300, 31.7795], [35.2285, 31.7770], [35.2290, 31.7725], [35.2315, 31.7705], [35.2343, 31.7703]],
+    hills: [[35.2445, 31.7770, 0.0028, 0.0080], [35.2312, 31.7750, 0.0026, 0.0042], [35.2356, 31.7755, 0.0016, 0.0052]],
+    olives: [35.2445, 31.7790],
+    labels: [['נחל קדרון', 35.2412, 31.7822], ['גיא בן הינום', 35.2295, 31.7668], ['עיר דוד', 35.2322, 31.7730], ['הר הבית', 35.2357, 31.7809], ['הר הזיתים', 35.2445, 31.7772]]
+  };
   const JLM = 'ירושלים', ARROW = { N: '↑', NE: '↗', E: '→', SE: '↘', S: '↓', SW: '↙', W: '←', NW: '↖' };
   const inJlm = p => { const j = TB.MAP.places.find(x => x.n === JLM); return !!j && p.n !== JLM && Math.abs(p.lat - j.lat) < 0.015 && Math.abs(p.lon - j.lon) < 0.015; };
 
@@ -856,7 +868,8 @@
     o = o || {};
     const K = 0.848, G = GEO.win, W = Math.max(240, Math.round((el.clientWidth || 340) * (o.zoom || 1)));
     let b;
-    if (o.full || !list.length) b = [G[0], G[1], G[2], G[3]];
+    if (o.jlm) b = JGEO.win.slice();
+    else if (o.full || !list.length) b = [G[0], G[1], G[2], G[3]];
     else {
       const lo = list.map(p => p.lon), la = list.map(p => p.lat), minS = o.minSpan || 0.5;
       let x0 = Math.min.apply(0, lo), x1 = Math.max.apply(0, lo), y0 = Math.min.apply(0, la), y1 = Math.max.apply(0, la);
@@ -874,17 +887,44 @@
     const path = (pts, close) => pts.map((p, i) => (i ? 'L' : 'M') + X(p[0]).toFixed(1) + ' ' + Y(p[1]).toFixed(1)).join('') + (close ? 'Z' : '');
     const close = (b[3] - b[2]) < 0.2;
     let h = '<svg class="map-svg" xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="מפה">' +
-      '<rect width="' + W + '" height="' + H + '" class="m-land"/>' +
+      '<rect width="' + W + '" height="' + H + '" class="m-land"/>';
+    const boxes = [], FS = 12.5, hit = (r, t) => !(r[0] > t[2] || r[2] < t[0] || r[1] > t[3] || r[3] < t[1]);
+    if (o.jlm) {
+      const J = JGEO, named = {}; list.forEach(p => { named[p.n] = 1; });
+      h += J.hills.map(e => '<ellipse class="m-hill" cx="' + X(e[0]).toFixed(1) + '" cy="' + Y(e[1]).toFixed(1) + '" rx="' + (e[2] * K * S).toFixed(1) + '" ry="' + (e[3] * S).toFixed(1) + '"/>').join('') +
+        '<path class="m-val" d="' + path(J.kidron) + '"/><path class="m-val" d="' + path(J.hinnom) + '"/>' +
+        '<path class="m-wadi" d="' + path(J.kidron) + '"/><path class="m-wadi" d="' + path(J.hinnom) + '"/>' +
+        '<path class="m-city later" d="' + path(J.west, true) + '"/><path class="m-city" d="' + path(J.mount, true) + '"/><path class="m-city core" d="' + path(J.david, true) + '"/>' +
+        '<path class="m-peak" d="M' + (X(J.olives[0]) - 7).toFixed(1) + ' ' + (Y(J.olives[1]) + 6).toFixed(1) + 'l7 -12l7 12Z"/>';
+      J.labels.forEach(l => { if (named[l[0]]) return; const x = X(l[1]), y = Y(l[2]), w = l[0].length * 6.6 + 4;
+        h += '<text class="m-bgl" x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" text-anchor="middle">' + l[0] + '</text>'; boxes.push([x - w / 2, y - 12, x + w / 2, y + 4]); });
+    } else h +=
       '<path class="m-sea" d="' + path(GEO.coast.concat([[G[0], G[3]]]), true) + '"/>' +
       '<path class="m-sea" d="' + path(GEO.kinneret, true) + '"/><path class="m-sea" d="' + path(GEO.dead, true) + '"/><path class="m-sea" d="' + path(GEO.eilat, true) + '"/>' +
       GEO.rivers.map((r, i) => '<path class="m-riv' + (i < 2 ? ' main' : '') + '" d="' + path(r) + '"/>').join('');
-    if (!close) GEO.seaNames.forEach(sn => { if ((o.all ? TB.MAP.places : list).some(p => p.n === sn[0])) return; const x = X(sn[1]), y = Y(sn[2]); if (x > 30 && x < W - 30 && y > 12 && y < H - 6) h += '<text class="m-seat" x="' + x.toFixed(0) + '" y="' + y.toFixed(0) + '" text-anchor="middle">' + sn[0] + '</text>'; });
+    if (!close && !o.jlm) GEO.seaNames.forEach(sn => { if ((o.all ? TB.MAP.places : list).some(p => p.n === sn[0])) return; const x = X(sn[1]), y = Y(sn[2]); if (x > 30 && x < W - 30 && y > 12 && y < H - 6) h += '<text class="m-seat" x="' + x.toFixed(0) + '" y="' + y.toFixed(0) + '" text-anchor="middle">' + sn[0] + '</text>'; });
     /* מקומות: קודם המסומנים, אחריהם (במפה המלאה) החשובים */
     const marked = {}; if (!o.full) list.forEach(p => { marked[p.n] = 1; });
     const pts = (o.all ? TB.MAP.places.filter(p => !inJlm(p)) : list).map(p => ({ p, x: X(p.lon), y: Y(p.lat), on: !!marked[p.n] }))
       .filter(q => q.x > 3 && q.x < W - 3 && q.y > 3 && q.y < H - 3)
       .sort((a, c) => (c.on - a.on) || (c.p.ch.length - a.p.ch.length));
-    const boxes = [], FS = 12.5, hit = (r, t) => !(r[0] > t[2] || r[2] < t[0] || r[1] > t[3] || r[3] < t[1]);
+    /* סרגל מרחק, ומפה קטנה שמראה איפה אנחנו בארץ */
+    let extra = '';
+    if (!o.full) {
+      const kmPx = S / 111, steps = [0.2, 0.5, 1, 2, 5, 10, 20, 50, 100]; let km = steps[0]; steps.forEach(v => { if (v * kmPx <= W * 0.3) km = v; });
+      const L = km * kmPx, y = H - 12;
+      extra += '<path class="m-scale" d="M10 ' + (y - 4) + 'V' + y + 'H' + (10 + L).toFixed(1) + 'V' + (y - 4) + '"/><text class="m-scalet" x="' + (10 + L / 2).toFixed(1) + '" y="' + (y - 5) + '" text-anchor="middle">' + (km < 1 ? km * 1000 + ' מטר' : km + ' ק״מ') + '</text>';
+      boxes.push([4, y - 20, 16 + L, H]);
+      if ((b[3] - b[2]) < (G[3] - G[2]) * 0.55) {
+        const iw = 44, is = iw / ((G[1] - G[0]) * K), ih = Math.round((G[3] - G[2]) * is), ix = lon => 6 + (lon - G[0]) * K * is, iy = lat => 6 + (G[3] - lat) * is;
+        const ip = (pts2, cl) => pts2.map((p, i) => (i ? 'L' : 'M') + ix(p[0]).toFixed(1) + ' ' + iy(p[1]).toFixed(1)).join('') + (cl ? 'Z' : '');
+        const rw = Math.max(5, (b[1] - b[0]) * K * is), rh = Math.max(5, (b[3] - b[2]) * is), rx = ix((b[0] + b[1]) / 2) - rw / 2, ry = iy((b[2] + b[3]) / 2) - rh / 2;
+        extra += '<g class="m-inset"><rect x="6" y="6" width="' + iw + '" height="' + ih + '" rx="4" class="m-inl"/><clipPath id="ic' + (drawMap.n = (drawMap.n || 0) + 1) + '"><rect x="6" y="6" width="' + iw + '" height="' + ih + '" rx="4"/></clipPath>' +
+          '<g clip-path="url(#ic' + drawMap.n + ')"><path class="m-ins" d="' + ip(GEO.coast.concat([[G[0], G[3]]]), true) + '"/><path class="m-ins" d="' + ip(GEO.kinneret, true) + '"/><path class="m-ins" d="' + ip(GEO.dead, true) + '"/></g>' +
+          '<rect class="m-inr" x="' + rx.toFixed(1) + '" y="' + ry.toFixed(1) + '" width="' + rw.toFixed(1) + '" height="' + rh.toFixed(1) + '"/><rect x="6" y="6" width="' + iw + '" height="' + ih + '" rx="4" class="m-inb"/></g>';
+        boxes.push([2, 2, 10 + iw, 10 + ih]);
+      }
+    }
     pts.forEach(q => boxes.push([q.x - 5, q.y - 5, q.x + 5, q.y + 5]));
     let dots = '', labs = '';
     pts.forEach(q => {
@@ -901,7 +941,7 @@
         (p.k === 'mount' ? 'd="M' + (q.x - 6).toFixed(1) + ' ' + (q.y + 5).toFixed(1) + 'L' + q.x.toFixed(1) + ' ' + (q.y - 6).toFixed(1) + 'L' + (q.x + 6).toFixed(1) + ' ' + (q.y + 5).toFixed(1) + 'Z"/>' : 'cx="' + q.x.toFixed(1) + '" cy="' + q.y.toFixed(1) + '" r="' + (q.on ? 5.5 : 3.5) + '"/>');
       if (best && must) { boxes.push(best); labs += '<text class="m-lab' + (reg ? ' reg' : '') + (q.on ? ' on' : '') + '" data-pl="' + esc(p.n) + '" x="' + ((best[0] + best[2]) / 2).toFixed(1) + '" y="' + (best[1] + 12.5).toFixed(1) + '" text-anchor="middle">' + esc(p.n) + '</text>'; }
     });
-    h += dots + labs + '<text class="m-north" x="' + (W - 14) + '" y="18" text-anchor="middle">צ↑</text></svg>';
+    h += dots + labs + extra + '<text class="m-north" x="' + (W - 14) + '" y="18" text-anchor="middle">צ↑</text></svg>';
     el.innerHTML = h;
   }
   function placeInfo(p, far) {
@@ -941,16 +981,19 @@
     const far = (TB.MAP.far || []).filter(p => p.ch.indexOf(n) >= 0);
     if (!list.length && !far.length) return;
     const inner = list.filter(inJlm), outer = list.filter(p => !inJlm(p) && p.n !== JLM);
-    let o = {}, note = '';
-    if (inner.length && !outer.length) { list = inner; o = { minSpan: 0.03 }; note = 'מבט מקרוב על ירושלים של אז.'; }
-    else if (inner.length) { list = list.filter(p => !inJlm(p)); if (!list.some(p => p.n === JLM)) { const j = TB.MAP.places.find(p => p.n === JLM); if (j) list.push(j); } note = 'בירושלים עצמה: ' + inner.map(p => p.n).join(', ') + '.'; }
-    sec.innerHTML = '<h2>🗺️ המקומות של הפרק</h2><p class="muted">לחצי על נקודה או על שם כדי לקרוא על המקום.</p>' + MAP_SHELL(false) + (note ? '<p class="tiny">' + esc(note) + '</p>' : '');
+    const JNOTE = '<p class="tiny">ירושלים של אז הייתה קטנה: עיר דוד, גבעה צרה מעל נחל קדרון, ומצפון לה הר הבית. הקו המקווקו מראה לאן העיר גדלה אחר כך.</p>';
+    const onlyJ = inner.length && !outer.length, both = inner.length && outer.length;
+    if (both) { list = list.filter(p => !inJlm(p)); if (!list.some(p => p.n === JLM)) { const j = TB.MAP.places.find(p => p.n === JLM); if (j) list.push(j); } }
+    sec.innerHTML = '<h2>🗺️ המקומות של הפרק</h2><p class="muted">לחצי על נקודה או על שם כדי לקרוא על המקום.</p>' +
+      '<div class="map-main">' + (onlyJ ? '<h3 class="map-h">🔍 ירושלים מקרוב</h3>' : '') + MAP_SHELL(false) + (onlyJ ? JNOTE : '') + '</div>' +
+      (both ? '<div class="map-jl"><h3 class="map-h">🔍 ובתוך ירושלים, מקרוב</h3>' + MAP_SHELL(false) + JNOTE + '</div>' : '');
     sec.hidden = false;
     const jb = $('#mapJump'), nm = TB.MAP.places.filter(p => p.ch.indexOf(n) >= 0).map(p => p.n).concat(far.map(p => p.n));
     if (jb) { jb.innerHTML = '<span aria-hidden="true">🗺️</span><span><b>המקומות של הפרק במפה</b><small>' + esc(nm.slice(0, 4).join(' · ') + (nm.length > 4 ? ' ועוד ' + (nm.length - 4) : '')) + '</small></span><i aria-hidden="true">↓</i>';
       jb.hidden = false; jb.onclick = () => sec.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
     if (!list.length) { $('.map-wrap', sec).hidden = true; }
-    mapWidget(sec, list, far, o);
+    mapWidget($('.map-main', sec), onlyJ ? inner : list, far, onlyJ ? { jlm: 1 } : {});
+    if (both) mapWidget($('.map-jl', sec), inner, [], { jlm: 1 });
   }
 
   /* עמוד המפה המלאה */
