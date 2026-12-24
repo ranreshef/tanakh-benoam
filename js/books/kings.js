@@ -102,7 +102,7 @@ window.TB = (function () {
     DIR: "data/kings/",   // קובצי הפסוקים
     HAS_X: true,          // יש קובצי הסבר בתיקייה x
     HAS_H: true,          // יש קובצי העשרה בתיקייה h
-    IMG_DIR: "img/kings/", IMG_N: 0,   // לכמה פרקים (מהראשון) יש איור
+    IMG_DIR: "img/kings/", IMG_N: 8,   // לכמה פרקים (מהראשון) יש איור
     BLOB_SEEK: false,     // אין צורך להוריד את הקובץ כדי לדלג בו
     heb, chNum, part, chName, chShort, rangeName, url929, urlMamre, eraOf
   };

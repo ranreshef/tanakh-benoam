@@ -425,3 +425,5 @@ body.meeting #app { max-width: none; padding: 0; margin: 0; }
 .m-score-end { font-size: clamp(18px, 2.2vw, 28px); color: var(--muted); }
 .m-nav span { color: #C9D6DA; font-size: 15px; } .m-nav .btn { min-width: 120px; } .m-nav .btn:disabled { opacity: .35; }
 .m-go { min-height: 38px; padding: 4px 12px; font-size: 14px; white-space: nowrap; }
+
+@media (min-width: 760px) { .ch-img { max-width: 620px; margin-inline: auto; } }
