@@ -828,11 +828,72 @@
   }
 
   /* ----- ציר הזמן ----- */
+  function tlSwitch(on) {
+    if (!TB.WHO) return '';
+    return '<nav class="seg" aria-label="תצוגה"><a href="#/timeline"' + (on === 'timeline' ? ' class="on" aria-current="page"' : '') + '>🧭 ציר הזמן</a>' +
+      '<a href="#/who"' + (on === 'who' ? ' class="on" aria-current="page"' : '') + '>🌳 מי זה מי</a></nav>';
+  }
+
+  /* ---------- מי זה מי: עץ משפחת המלכים והדמויות שבספר ---------- */
+  const WHO_G = [['', 'כולם'], ['priest', 'כהנים'], ['prophet', 'נביאים'], ['official', 'שרים ואנשי חצר'], ['army', 'שרי צבא'], ['woman', 'נשים'], ['other', 'אחרים']];
+  function viewWho() {
+    const W = TB.WHO; if (!W) return go('#/timeline');
+    chrome('timeline', 'מי זה מי');
+    const chLink = n => (isOpen(n) ? '<a class="w-ch" href="#/p/' + n + '">' + TB.chShort(n) + '</a>' : '<span class="w-ch off">' + TB.chShort(n) + '</span>');
+    let h = '<h1 class="page-h">מי זה מי</h1>' + tlSwitch('who');
+
+    h += '<section class="card"><h2>👑 בית דוד – מלכי יהודה</h2><p class="muted">מלך אחרי מלך, כמעט תמיד אב ובנו. כך נשמרה מלכות בית דוד בירושלים.</p><ol class="w-tree">';
+    W.judah.forEach(k => {
+      h += '<li class="' + (k.q ? 'q' : '') + '"><div class="w-node"><b>' + esc(k.n) + '</b>' + (k.rel ? '<span class="w-rel">' + esc(k.rel) + '</span>' : '') +
+        (k.m ? '<span class="w-m">אימו: ' + esc(k.m) + '</span>' : '') + (k.x ? '<small>' + esc(k.x) + '</small>' : '') + (k.ch ? chLink(k.ch) : '') + '</div></li>';
+    });
+    h += '</ol></section>';
+
+    h += '<section class="card"><h2>🏰 ממלכת ישראל – בית אחרי בית</h2><p class="muted">בממלכת ישראל המלוכה עברה ממשפחה למשפחה. כל מסגרת היא בית מלוכה אחד.</p>';
+    W.israel.forEach(g => {
+      h += '<div class="w-house"><h3>' + esc(g.house) + '</h3><div class="w-row">' + g.kings.map(k => '<div class="w-node is"><b>' + esc(k.n) + '</b>' +
+        (k.rel ? '<span class="w-rel">' + esc(k.rel) + '</span>' : '') + (k.ch ? chLink(k.ch) : '') + '</div>').join('<i class="w-arr" aria-hidden="true">←</i>') + '</div>' +
+        (g.end ? '<p class="w-end">' + esc(g.end) + '</p>' : '') + '</div>';
+    });
+    h += '</section>';
+
+    if (W.links && W.links.length) {
+      h += '<section class="card"><h2>🔗 קשרים שכדאי להכיר</h2><ul class="w-links">' + W.links.map(l => '<li><b>' + esc(l.t) + '</b><span>' + esc(l.b) + '</span>' + (l.ch ? chLink(l.ch) : '') + '</li>').join('') + '</ul></section>';
+    }
+
+    const used = {}; W.people.forEach(p => { used[p.g] = 1; });
+    h += '<section class="card" id="whoList"><h2>🔎 הדמויות שבספר</h2><p class="muted">כהנים, נביאים, שרים ועוד. לחצי על שם קשור כדי לקפוץ אליו.</p>' +
+      '<input id="whoQ" class="w-q" type="search" placeholder="חיפוש שם…" aria-label="חיפוש שם" autocomplete="off">' +
+      '<div class="w-filter" role="group" aria-label="סינון">' + WHO_G.filter(g => !g[0] || used[g[0]]).map((g, i) => '<button type="button" class="chip' + (i ? '' : ' on') + '" data-g="' + g[0] + '">' + g[1] + '</button>').join('') + '</div><div id="whoPeople"></div></section>';
+    app.innerHTML = h;
+
+    const gName = {}; WHO_G.forEach(g => { gName[g[0]] = g[1]; });
+    const idOf = {}; W.people.forEach((p, i) => { idOf[p.n] = 'who' + i; });
+    let grp = '', q = '';
+    const draw = () => {
+      const list = W.people.filter(p => (!grp || p.g === grp) && (!q || (p.n + ' ' + p.role).indexOf(q) >= 0));
+      $('#whoPeople').innerHTML = list.length ? list.map(p => '<article class="w-p g-' + p.g + '" id="' + idOf[p.n] + '"><header><b>' + esc(p.n) + '</b><span>' + esc(p.role) + '</span></header>' +
+        (p.days ? '<p class="w-days">' + esc(p.days) + '</p>' : '') + '<p>' + esc(p.b) + '</p>' +
+        (p.fam ? '<p class="w-fam">👪 ' + esc(p.fam) + '</p>' : '') + (p.hz ? '<p class="w-hz">📚 ' + esc(p.hz) + '</p>' : '') +
+        '<footer>' + (p.see || []).filter(n => idOf[n]).map(n => '<button type="button" class="w-see" data-see="' + esc(n) + '">' + esc(n) + ' ←</button>').join('') +
+        (p.ch || []).slice(0, 6).map(chLink).join('') + '</footer></article>').join('') : '<p class="muted">לא מצאנו שם כזה.</p>';
+    };
+    draw();
+    $('#whoQ').oninput = e => { q = e.target.value.trim(); draw(); };
+    $$('.w-filter .chip').forEach(b => { b.onclick = () => { grp = b.dataset.g; $$('.w-filter .chip').forEach(x => x.classList.toggle('on', x === b)); draw(); }; });
+    $('#whoPeople').onclick = e => {
+      const b = e.target.closest('[data-see]'); if (!b) return;
+      if (grp || q) { grp = ''; q = ''; $('#whoQ').value = ''; $$('.w-filter .chip').forEach((x, i) => x.classList.toggle('on', !i)); draw(); }
+      const el = document.getElementById(idOf[b.dataset.see]); if (!el) return;
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600);
+    };
+  }
+
   function viewTimeline() {
     chrome('timeline', 'ציר הזמן');
     const cur = nextChapter() || Math.min(N, openUpTo());
     const curEra = TB.eraOf(cur);
-    let h = '<h1 class="page-h">ציר הזמן</h1>' + (TB.TL ? '<section class="card kt-card" id="ktCard"></section>' : '') +
+    let h = '<h1 class="page-h">ציר הזמן</h1>' + tlSwitch('timeline') + (TB.TL ? '<section class="card kt-card" id="ktCard"></section>' : '') +
       '<section class="card"><h2>התמונה הגדולה של התנ"ך</h2><ol class="bigtl">';
     TB.BIG.forEach(b => {
       const here = b.era === curEra, past = !!b.past || (b.era != null && b.era < curEra), later = b.era == null && !b.past;
@@ -1350,6 +1411,7 @@
     else if (!me) viewWelcome();
     else if (a === 'p' && +b >= 1 && +b <= N && String(+b) === b) viewChapter(+b);
     else if (a === 'timeline') viewTimeline();
+    else if (a === 'who') viewWho();
     else if (a === 'games') {
       if (b === 'quiz') gameQuiz(); else if (b === 'who') gameWho(); else if (b === 'order') gameOrder(); else if (b === 'memory') gameMemory(); else viewGames();
     }
