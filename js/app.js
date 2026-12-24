@@ -569,7 +569,7 @@
     const sc = sched(), dc = doneCount(), nx = nextChapter();
     const pct = Math.round(dc / N * 100);
     let h = '<section class="hello"><div class="hello-txt"><h1>שלום, ' + esc(me.name) + '! 👋</h1>' +
-      '<p>' + (dc === 0 ? esc(TB.TXT.start) : dc >= N ? 'סיימת את כל ' + TB.BOOK_LONG + ' – אלופה!' : 'כבר ' + dc + ' פרקים באוסף שלך. ממשיכות!') + '</p></div>' +
+      '<p>' + (dc === 0 ? esc(TB.TXT.start) : dc >= N ? 'סיימת את כל ' + TB.BOOK_LONG + ' – אלופה!' : (dc === 1 ? 'כבר פרק אחד באוסף שלך. ממשיכות!' : 'כבר ' + dc + ' פרקים באוסף שלך. ממשיכות!')) + '</p></div>' +
       '<div class="ring" style="--p:' + pct + '" role="img" aria-label="' + dc + ' פרקים מתוך ' + N + '"><b>' + dc + '</b><span>מתוך ' + N + '</span></div></section>';
 
     if (SYNC && !me.seenCode) h += '<section class="card code-tip"><p>🔑 הקוד האישי שלך: <b>' + esc(me.code) + '</b></p>' +
