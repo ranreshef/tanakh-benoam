@@ -358,7 +358,8 @@ tr.now td { background: var(--gold-l); font-weight: 700; }
 .kt-in { position: relative; margin: 8px 12px 8px 12px; }
 .kt-b { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; padding: 0 4px; border: 0; border-radius: 9px; font: inherit; cursor: pointer; overflow: hidden; white-space: nowrap; line-height: 1.15; }
 .kt-b b { font-size: 14px; font-weight: 700; } .kt-b small { font-size: 11px; opacity: .85; }
-.kt-b.pr, .kt-b.wo { align-items: flex-start; padding: 0 10px; overflow: visible; } .kt-b.pr b, .kt-b.wo b { position: sticky; right: 8px; left: 8px; }
+.kt-b { overflow: visible; } .kt-b b, .kt-b small { position: sticky; right: 8px; left: 8px; }
+.kt-b.pr, .kt-b.wo { align-items: flex-start; padding: 0 10px; }
 .kt-b.ju { background: var(--navy); color: #fff; } .kt-b.is { background: var(--clay); color: #fff; }
 .kt-b.un { background: var(--gold); color: var(--navy); } .kt-b.un b { font-size: 20px; font-family: "Suez One", serif; font-weight: 400; }
 .kt-b.pr { background: #DDEFE9; color: var(--teal-d); border-radius: 99px; } .kt-b.wo { background: #EBE4F3; color: #4E2E6C; border-radius: 6px; }
