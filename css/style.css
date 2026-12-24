@@ -502,3 +502,35 @@ body.meeting #app { max-width: none; padding: 0; margin: 0; }
 .seg a { font-size: 14.5px; padding-inline: 6px; white-space: nowrap; } .seg { max-width: 520px; }
 
 .map-wrap { max-width: 480px; margin-inline: auto; }
+
+/* תרשים הדורות */
+.g-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; color: var(--muted); margin: 8px 0 4px; }
+.g-legend i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-inline-end: 4px; background: var(--c); vertical-align: -1px; }
+.g-priest { --c: #8A5A00; } .g-prophet { --c: #1F6B55; } .g-official { --c: #2B4C6F; } .g-army { --c: #B3471D; } .g-woman { --c: #8E3B6E; } .g-other { --c: #5B4A8A; }
+.g-chart { display: grid; gap: 10px; margin-top: 10px; }
+.g-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: start; }
+.g-row.u { grid-template-columns: 1fr; }
+.g-head b { text-align: center; padding: 6px 4px; border-radius: 10px; color: #fff; font-size: 15px; }
+.g-head .j { background: var(--navy); } .g-head .i { background: #B3471D; }
+.g-cell { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.g-cell.j { align-self: stretch; }
+.g-k { position: relative; display: flex; flex-direction: column; gap: 3px; border: 1px solid var(--line); border-top: 5px solid var(--navy); border-radius: 12px; padding: 7px 9px 9px; background: var(--cream); }
+.g-k.i { border-top-color: #B3471D; background: #FDF6F1; }
+.g-k.q { border-style: dashed; border-top-style: solid; border-top-color: #B3471D; }
+.g-k.x { border-top-color: var(--muted); }
+.g-cell.j .g-k { flex: 1; }
+.g-row + .g-row .g-cell.j .g-k::before, .g-x + .g-row .g-cell.j .g-k::before { content: ""; position: absolute; top: -16px; inset-inline-start: 22px; width: 3px; height: 11px; background: var(--navy); border-radius: 2px; }
+.g-kh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.g-kh b { font-size: 16.5px; } .g-y { font-size: 12.5px; color: var(--muted); }
+.g-kh .w-ch { margin-inline-start: auto; font-size: 11.5px; padding: 1px 7px; }
+.g-k small { font-size: 12.5px; line-height: 1.35; color: var(--navy); }
+.g-new { font-size: 12px; font-weight: 700; color: #B3471D; }
+.g-cs { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+.g-c { font: inherit; font-size: 13px; font-weight: 600; line-height: 1.3; border: 0; border-radius: 99px; padding: 4px 9px; color: #fff; background: var(--c); cursor: pointer; text-align: start; }
+.g-c.g-cont { background: var(--paper); color: var(--c); box-shadow: inset 0 0 0 1.5px var(--c); }
+.g-band { text-align: center; font-weight: 700; background: var(--gold-l); border-radius: 10px; padding: 7px 10px; font-size: 14.5px; }
+.g-band.dark { background: var(--navy); color: #fff; }
+.g-x { text-align: center; font-size: 13.5px; line-height: 1.45; border: 1.5px dashed #B9A77F; border-radius: 10px; padding: 5px 8px; background: var(--paper); }
+.g-x .w-ch { margin-inline-start: 4px; }
+.g-fall { text-align: center; font-size: 13.5px; font-weight: 700; color: #B3471D; border: 1.5px dashed #B3471D; border-radius: 12px; padding: 10px 8px; background: #FDF6F1; }
+@media (min-width: 760px) { .g-chart { max-width: 760px; margin-inline: auto; } }

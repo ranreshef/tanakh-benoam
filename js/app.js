@@ -968,12 +968,51 @@
   }
 
   /* ---------- מי זה מי: עץ משפחת המלכים והדמויות שבספר ---------- */
+  /* תרשים הדורות: יהודה מול ישראל, שורה לכל מלך יהודה, ומתחת לכל מלך הדמויות של ימיו */
+  function whoChart(W, chLink) {
+    const T = TB.TL || {}, yr = { 'Jדוד': '40 שנה' }, len = { 'דוד': 40 };
+    (T.united || []).concat(T.judah || []).forEach(k => { yr['J' + k.n] = k.y; len[k.n] = k.b - k.a; });
+    (T.israel || []).forEach(k => { yr['I' + k.n] = k.y; });
+    const jn = W.judah.map(k => k.n), ik = [];
+    W.israel.forEach(g => g.kings.forEach((k, i) => ik.push({ k, first: i === 0, house: g.house })));
+    const inn = ik.map(x => x.k.n), chips = {};
+    W.people.forEach(p => (W.at[p.n] || []).forEach(a => {
+      if (a[0] === 'X') { (chips.X = chips.X || []).push({ p }); return; }
+      const names = a[0] === 'J' ? jn : inn, i = names.indexOf(a[1]), j = a[2] ? names.indexOf(a[2]) : i;
+      for (let x = i; x >= 0 && x <= j; x++) (chips[a[0] + names[x]] = chips[a[0] + names[x]] || []).push({ p, cont: x > i });
+    }));
+    const chipH = l => (l && l.length ? '<div class="g-cs">' + l.map(c => '<button type="button" class="g-c g-' + c.p.g + (c.cont ? ' g-cont' : '') + '" data-see="' + esc(c.p.n) + '"' +
+      (c.cont ? ' aria-label="' + esc(c.p.n) + ' (המשך)"' : '') + '>' + esc(c.p.n) + '</button>').join('') + '</div>' : '');
+    const box = (side, k, tag) => '<div class="g-k ' + (side === 'J' ? 'j' : 'i') + (k.q ? ' q' : '') + '"' + (side === 'J' ? ' style="min-height:' + Math.round(54 + (len[k.n] || 0) * 1.5) + 'px"' : '') + '>' +
+      (tag ? '<span class="g-new">' + tag + '</span>' : '') + '<div class="g-kh"><b>' + esc(k.n) + '</b>' + (yr[side + k.n] ? '<span class="g-y">' + esc(yr[side + k.n]) + '</span>' : '') + (k.ch ? chLink(k.ch) : '') + '</div>' +
+      (k.rel ? '<small>' + esc(k.rel) + '</small>' : '') + chipH(chips[side + k.n]) + '</div>';
+    const leg = WHO_G.slice(1).map(g => '<span><i class="g-' + g[0] + '"></i>' + g[1] + '</span>').join('');
+    let h = '<section class="card" id="whoChart"><h2>🧭 תרשים הדורות: מי חי בימי מי</h2>' +
+      '<p class="muted">מלמעלה למטה, לפי סדר הזמן. מימין מלכי יהודה, ומשמאל מלכי ישראל שהתחילו למלוך בימיהם. מתחת לכל מלך – הדמויות של ימיו. לחצי על שם כדי לקרוא עליו. שם במסגרת בלבד = הדמות ממשיכה מהמלך הקודם.</p>' +
+      '<div class="g-legend">' + leg + '</div><div class="g-chart">';
+    let split = false, fell = false;
+    W.judah.forEach(k => {
+      const united = k.n === 'דוד' || k.n === 'שלמה';
+      if (united) { h += '<div class="g-row u"><div class="g-cell">' + box('J', k) + '</div></div>'; return; }
+      if (!split) { split = true; h += '<div class="g-band">✂️ הממלכה מתפלגת</div><div class="g-row g-head"><b class="j">👑 יהודה</b><b class="i">🏰 ישראל</b></div>'; }
+      const mine = ik.filter(x => W.sync[x.k.n] === k.n);
+      let ih = mine.map(x => box('I', x.k, x.k.n === 'ירבעם' ? '' : x.first ? '⚔️ בית חדש' : '↓ ' + x.house)).join('');
+      if (!fell && k.n === 'חזקיהו') { fell = true; ih = '<div class="g-fall">🚶 שומרון נכבשת, ועשרת השבטים גולים לאשור</div>'; }
+      h += '<div class="g-row"><div class="g-cell j">' + box('J', k) + '</div><div class="g-cell i">' + ih + '</div></div>';
+      (W.cross || []).filter(c => c.j === k.n).forEach(c => { h += '<div class="g-x">' + esc(c.t) + (c.ch ? ' ' + chLink(c.ch) : '') + '</div>'; });
+    });
+    h += '<div class="g-band dark">🔥 חורבן בית המקדש וגלות בבל</div>';
+    if (chips.X) h += '<div class="g-row u"><div class="g-cell"><div class="g-k x"><div class="g-kh"><b>אחרי החורבן</b></div>' + chipH(chips.X) + '</div></div></div>';
+    return h + '</div></section>';
+  }
+
   const WHO_G = [['', 'כולם'], ['priest', 'כהנים'], ['prophet', 'נביאים'], ['official', 'שרים ואנשי חצר'], ['army', 'שרי צבא'], ['woman', 'נשים'], ['other', 'אחרים']];
   function viewWho() {
     const W = TB.WHO; if (!W) return go('#/timeline');
     chrome('timeline', 'מי זה מי');
     const chLink = n => (isOpen(n) ? '<a class="w-ch" href="#/p/' + n + '">' + TB.chShort(n) + '</a>' : '<span class="w-ch off">' + TB.chShort(n) + '</span>');
     let h = '<h1 class="page-h">מי זה מי</h1>' + tlSwitch('who');
+    if (W.at) h += whoChart(W, chLink);
 
     h += '<section class="card"><h2>👑 בית דוד – מלכי יהודה</h2><p class="muted">מלך אחרי מלך, כמעט תמיד אב ובנו. כך נשמרה מלכות בית דוד בירושלים.</p><ol class="w-tree">';
     W.judah.forEach(k => {
@@ -1014,12 +1053,13 @@
     draw();
     $('#whoQ').oninput = e => { q = e.target.value.trim(); draw(); };
     $$('.w-filter .chip').forEach(b => { b.onclick = () => { grp = b.dataset.g; $$('.w-filter .chip').forEach(x => x.classList.toggle('on', x === b)); draw(); }; });
-    $('#whoPeople').onclick = e => {
+    const jump = e => {
       const b = e.target.closest('[data-see]'); if (!b) return;
       if (grp || q) { grp = ''; q = ''; $('#whoQ').value = ''; $$('.w-filter .chip').forEach((x, i) => x.classList.toggle('on', !i)); draw(); }
       const el = document.getElementById(idOf[b.dataset.see]); if (!el) return;
       el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600);
     };
+    $('#whoPeople').onclick = jump; if ($('#whoChart')) $('#whoChart').onclick = jump;
   }
 
   function viewTimeline() {
