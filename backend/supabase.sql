@@ -122,12 +122,13 @@ begin
   return jsonb_build_object('ok', true, 'name', s.name, 'uid', s.uid, 'books', tb_state_(v_code));
 end $$;
 
--- בדיקת קוד המורה. אחרי 20 ניסיונות שגויים בשעה – נעילה לשעה.
+-- בדיקת קוד המורה (הקוד עצמו שמור רק בטבלה tb_settings, לא בקוד האתר).
+-- אחרי 200 ניסיונות שגויים בשעה – נעילה לשעה, כדי שאי אפשר יהיה לנחש אותו.
 create or replace function public.tb_teacher_ok_(p_teacher text) returns text
 language plpgsql security definer set search_path = public as $$
 begin
   delete from tb_fails where at < now() - interval '1 day';
-  if (select count(*) from tb_fails where at > now() - interval '1 hour') >= 20 then
+  if (select count(*) from tb_fails where at > now() - interval '1 hour') >= 200 then
     return 'locked';
   end if;
   if p_teacher is not null and p_teacher = (select value from tb_settings where key = 'teacher_code') then

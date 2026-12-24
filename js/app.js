@@ -203,6 +203,36 @@
     return true;
   }
 
+  /* ---------- תאריך עברי (חישוב הלוח העברי, בלי תלות בדפדפן) ---------- */
+  function gem(n) {
+    const H = ['', 'ק', 'ר', 'ש', 'ת', 'תק', 'תר', 'תש', 'תת', 'תתק'], T = ['', 'י', 'כ', 'ל', 'מ', 'נ', 'ס', 'ע', 'פ', 'צ'], O = ['', 'א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ז', 'ח', 'ט'];
+    n = n % 1000;
+    const r = n % 100;
+    const s = H[Math.floor(n / 100)] + (r === 15 ? 'טו' : r === 16 ? 'טז' : T[Math.floor(r / 10)] + O[r % 10]);
+    return s.length === 1 ? s + "'" : s.slice(0, -1) + '"' + s.slice(-1);
+  }
+  function hebNewYear(y) {   // מספר היום (מאז 1.1.1970) של א' בתשרי בשנה העברית y
+    const el = yy => {
+      const m = Math.floor((235 * yy - 234) / 19), parts = 12084 + 13753 * m;
+      const d = m * 29 + Math.floor(parts / 25920);
+      return (3 * (d + 1)) % 7 < 3 ? d + 1 : d;
+    };
+    const a = el(y - 1), b = el(y), c = el(y + 1);
+    return b + (c - b === 356 ? 2 : b - a === 382 ? 1 : 0) - 1373427 - 719163;
+  }
+  function hebDate(dt, withYear) {
+    const day0 = Math.floor(Date.UTC(dt.getFullYear(), dt.getMonth(), dt.getDate()) / 864e5);
+    let y = dt.getFullYear() + 3761;
+    while (hebNewYear(y) > day0) y--;
+    const len = hebNewYear(y + 1) - hebNewYear(y), leap = len > 380;
+    const months = [['תשרי', 30], ['חשוון', len % 10 === 5 ? 30 : 29], ['כסלו', len % 10 === 3 ? 29 : 30], ['טבת', 29], ['שבט', 30]]
+      .concat(leap ? [["אדר א'", 30], ["אדר ב'", 29]] : [['אדר', 29]])
+      .concat([['ניסן', 30], ['אייר', 29], ['סיוון', 30], ['תמוז', 29], ['אב', 30], ['אלול', 29]]);
+    let d = day0 - hebNewYear(y), i = 0;
+    while (d >= months[i][1]) { d -= months[i][1]; i++; }
+    return gem(d + 1) + ' ב' + months[i][0] + (withYear ? ' ' + gem(y) : '');
+  }
+
   /* ---------- לוח הזמנים: ארבעה פרקים בשבוע ---------- */
   const WEEK_MS = 6048e5;
   const parseDate = s => new Date(s + 'T00:00:00');
@@ -959,10 +989,16 @@
     try { j = await rpc('tb_teacher', { p_teacher: teacherCode }); }
     catch (e) { if ($('#cloudList') === box) box.innerHTML = '<p class="muted">לא הצלחנו להתחבר לענן כרגע. נסו לרענן את העמוד.</p>'; return; }
     if ($('#cloudList') !== box) return;
+    if (j && !j.ok && !j.locked) {
+      /* הקוד השמור כבר לא נכון – חוזרים למסך הכניסה */
+      teacherIn = false; teacherCode = '';
+      try { sessionStorage.removeItem('tb_teacher'); } catch (err) { /* לא נורא */ }
+      viewTeacher(); return;
+    }
     if (!j || !j.ok) { box.innerHTML = '<p class="muted">' + (j && j.locked ? 'היו יותר מדי ניסיונות עם קוד שגוי. הרשימה תיפתח שוב בעוד שעה.' : 'קוד המורה לא התקבל בשרת.') + '</p>'; return; }
     const list = j.students || [];
     if (!list.length) { box.innerHTML = '<p class="muted">עוד אין תלמידות רשומות. ברגע שבת תכתוב את שמה באתר – היא תופיע כאן.</p>'; return; }
-    const fmtD = v => { const d = new Date(v); return isNaN(d) ? '' : d.toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' }); };
+    const fmtD = v => { const d = new Date(v); return isNaN(d) ? '' : hebDate(d); };
     box.innerHTML = '<p class="muted">' + (list.length === 1 ? 'תלמידה אחת רשומה' : list.length + ' תלמידות רשומות') + '. הפרקים והכוכבים הם של ' + TB.BOOK_LONG + '.</p>' +
       '<div class="tbl"><table><thead><tr><th>שם</th><th>קוד אישי</th><th>פרקים</th><th>כוכבים</th><th>הפרק האחרון</th><th>פעילות אחרונה</th><th></th></tr></thead><tbody>' +
       list.map(st => {
@@ -985,20 +1021,41 @@
   }
   function viewTeacher() {
     chrome('', 'עמוד המורה');
+    if (!teacherIn && CLOUD) {
+      /* באותה לשונית לא מבקשים את הקוד שוב אחרי רענון; הרשימה תיטען רק אם השרת מאשר אותו */
+      let sv = '';
+      try { sv = sessionStorage.getItem('tb_teacher') || ''; } catch (err) { /* לא נורא */ }
+      if (sv) { teacherIn = true; teacherCode = sv; }
+    }
     if (!teacherIn) {
       app.innerHTML = '<section class="card welcome"><div class="hero-emoji">🔑</div><h1>כניסת מורה</h1>' +
-        '<form id="tForm"><label for="tc">קוד מורה</label><input id="tc" type="password" inputmode="numeric" required>' +
+        '<form id="tForm"><label for="tc">קוד מורה</label><input id="tc" type="password" inputmode="numeric" autocomplete="off" required>' +
         '<button class="btn primary">כניסה</button></form><p class="tiny" id="tMsg"></p>' +
         '<a class="btn link" href="#/">חזרה לאתר</a></section>';
-      $('#tForm').onsubmit = e => {
+      $('#tForm').onsubmit = async e => {
         e.preventDefault();
-        if ($('#tc').value.trim() === String(CFG.TEACHER_CODE || '')) { teacherIn = true; teacherCode = $('#tc').value.trim(); viewTeacher(); }
-        else $('#tMsg').textContent = 'הקוד לא נכון.';
+        const v = $('#tc').value.trim(), msg = $('#tMsg');
+        if (CLOUD) {
+          /* הקוד לא כתוב באתר: הוא נבדק בשרת בלבד */
+          msg.textContent = 'בודק…';
+          try {
+            const j = await rpc('tb_teacher', { p_teacher: v });
+            if (j && j.ok) {
+              teacherIn = true; teacherCode = v;
+              try { sessionStorage.setItem('tb_teacher', v); } catch (err) { /* לא נורא */ }
+              viewTeacher();
+            } else msg.textContent = j && j.locked ? 'היו יותר מדי ניסיונות עם קוד שגוי. נסו שוב בעוד שעה.' : 'הקוד לא נכון.';
+          } catch (err) { msg.textContent = 'לא הצלחנו להתחבר כרגע. נסו שוב בעוד רגע.'; }
+          return;
+        }
+        if (CFG.TEACHER_CODE && v === String(CFG.TEACHER_CODE)) { teacherIn = true; teacherCode = v; viewTeacher(); }
+        else msg.textContent = 'הקוד לא נכון.';
       };
       return;
     }
     const sc = sched();
-    const fmtD = d => d.toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric', year: 'numeric' });
+    const fmtD = d => hebDate(d, true);
+    const fmtC = d => d.toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' });
     let h = '<h1 class="page-h">עמוד המורה</h1><section class="card"><h2>מצב האתר</h2><ul class="plain">';
     h += sc.preview
       ? '<li>🟡 <b>מצב תצוגה</b> – עוד לא הוגדר תאריך פתיחה, ולכן כל ' + N + ' הפרקים פתוחים.</li>'
@@ -1010,7 +1067,7 @@
       : CFG.SHEET_ENDPOINT
       ? '<li>🟢 גיליון ההתקדמות מחובר – כל סיום פרק נרשם בגיליון שלך ב-Google Sheets.</li>'
       : '<li>🟡 גיליון ההתקדמות עוד לא מחובר – בינתיים ההתקדמות נשמרת רק במכשיר של כל תלמידה.</li>';
-    h += '<li>את ההגדרות משנים בקובץ <code>js/config.js</code> (תאריך פתיחה, שבועות חופשה, כתובת הגיליון, קוד המורה).</li></ul></section>';
+    h += '<li>את ההגדרות משנים בקובץ <code>js/config.js</code> (תאריך פתיחה, שבועות חופשה).' + (CLOUD ? ' קוד המורה לא כתוב באתר – הוא שמור רק בשרת.' : '') + '</li></ul></section>';
 
     if (CLOUD) h += '<section class="card"><h2>כל התלמידות</h2><div id="cloudList"><p class="muted">טוען את הרשימה…</p></div></section>';
 
@@ -1028,7 +1085,7 @@
     for (let w = 1; (w - 1) * PER < N; w++) {
       const a = (w - 1) * PER + 1, b = Math.min(N, w * PER);
       let dt = '';
-      if (!sc.preview) { while (sc.skip.has(cal)) cal++; dt = '<td>' + fmtD(new Date(sc.start.getTime() + cal * WEEK_MS)) + '</td>'; cal++; }
+      if (!sc.preview) { while (sc.skip.has(cal)) cal++; const wd = new Date(sc.start.getTime() + cal * WEEK_MS); dt = '<td>' + hebDate(wd) + ' <small class="muted">(' + fmtC(wd) + ')</small></td>'; cal++; }
       h += '<tr' + (!sc.preview && w === sc.week ? ' class="now"' : '') + '><td>' + w + '</td>' + dt + '<td>' + TB.rangeName(a, b) + '</td><td>' + range(a, b).map(n => esc(title(n))).join(' · ') + '</td></tr>';
     }
     h += '</tbody></table></div></section>';
