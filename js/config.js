@@ -17,8 +17,8 @@ window.TB_CONFIG = {
   /* שמירה בענן (Supabase): כתובת הפרויקט והמפתח הציבורי שלו (ראו backend/supabase.sql).
      כשהשדות מלאים – כל תלמידה נרשמת, ההתקדמות נשמרת בענן, ועם הקוד האישי ממשיכים מכל מכשיר.
      המפתח הזה ציבורי מטבעו ומותר שיופיע כאן; הוא מאפשר רק את הפעולות שהוגדרו בשרת. */
-  CLOUD_URL: "",
-  CLOUD_KEY: "",
+  CLOUD_URL: "https://cgghmvwfwjnyfwcchrtu.supabase.co",
+  CLOUD_KEY: "sb_publishable_Oze1oJXJSp3OV525FN8YvA_fwkc4BQY",
 
   /* (חלופה ישנה) כתובת ה-Apps Script של גיליון ההתקדמות (ראו backend/apps-script.gs).
      כל עוד השדה ריק – ההתקדמות נשמרת רק במכשיר של התלמידה. */
