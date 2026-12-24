@@ -888,7 +888,13 @@
     const pr = rows(T.prophets, k => (k.s || k.n).length * 8.6 + 20);
     const wr = rows(T.world, k => (k.s || k.n).length * 8.2 + 34);
     const nRows = a => a.reduce((m, o) => Math.max(m, o.r + 1), 1);
-    const H_EV = 58, H_K = 48, H_P = 30, H_W = 30;
+    /* אירועים: תווית ממורכזת מעל הקו; תוויות קרובות יורדות לשורה פנויה מתחת */
+    const evEnd = [], evRow = T.events.map(e => {
+      const x = X(e.at), half = (e.n.length * 7.4 + 40) / 2;
+      let r = 0; while (evEnd[r] != null && evEnd[r] > x - half - 6) r++;
+      evEnd[r] = x + half; return r;
+    });
+    const H_EV = 6 + evEnd.length * 26, H_K = 48, H_P = 30, H_W = 30;
     const nP = nRows(pr), nW = nRows(wr);
     const yJ = H_EV, yI = yJ + H_K, yP = yI + H_K + 6, yW = yP + nP * H_P + 6, H = yW + nW * H_W + 26;
 
@@ -899,13 +905,9 @@
     const bar = (k, kind, x, ww, y, hh) => '<button type="button" class="kt-b ' + kind + '" data-i="' + add(k, kind) + '" style="right:' + x.toFixed(1) + 'px;width:' + (ww - GAP).toFixed(1) + 'px;top:' + y + 'px;height:' + (hh - 4) + 'px">' +
       '<b>' + esc(k.s || k.n) + '</b>' + (k.y && ww > need(k) + 6 ? '<small>' + esc(k.y) + '</small>' : '') + rate(k) + '</button>';
     let h = '';
-    /* אירועים: תווית ממורכזת מעל הקו; תוויות קרובות יורדות לשורה שנייה */
-    const evEnd = [-1e9, -1e9];
-    T.events.forEach(e => {
-      const x = X(e.at), half = (e.n.length * 7.4 + 40) / 2;
-      const r = evEnd[0] <= x - half - 6 ? 0 : 1;
-      evEnd[r] = x + half;
-      h += '<i class="kt-line" style="right:' + x.toFixed(1) + 'px;top:' + (r ? 52 : 26) + 'px"></i><button type="button" class="kt-ev" data-i="' + add(e, 'ev') + '" style="right:' + x.toFixed(1) + 'px;top:' + (r ? 28 : 2) + 'px">' +
+    T.events.forEach((e, ei) => {
+      const x = X(e.at), r = evRow[ei];
+      h += '<i class="kt-line" style="right:' + x.toFixed(1) + 'px;top:' + (26 + r * 26) + 'px"></i><button type="button" class="kt-ev" data-i="' + add(e, 'ev') + '" style="right:' + x.toFixed(1) + 'px;top:' + (2 + r * 26) + 'px">' +
         '<b><span aria-hidden="true">' + e.i + '</span> ' + esc(e.n) + '</b></button>';
     });
     T.united.forEach(k => { h += bar(k, 'un', X(k.a), X(k.b) - X(k.a), yJ, H_K * 2); });
