@@ -534,3 +534,11 @@ body.meeting #app { max-width: none; padding: 0; margin: 0; }
 .g-x .w-ch { margin-inline-start: 4px; }
 .g-fall { text-align: center; font-size: 13.5px; font-weight: 700; color: #B3471D; border: 1.5px dashed #B3471D; border-radius: 12px; padding: 10px 8px; background: #FDF6F1; }
 @media (min-width: 760px) { .g-chart { max-width: 760px; margin-inline: auto; } }
+
+.map-jump { display: flex; align-items: center; gap: 10px; width: 100%; font: inherit; text-align: start; cursor: pointer; background: #E8F1F4; border: 1.5px solid #BFD6DE; border-radius: 16px; padding: 10px 14px; margin: 0 0 14px; color: var(--ink); }
+.map-jump[hidden] { display: none; }
+.map-jump > span:first-child { font-size: 26px; }
+.map-jump b { display: block; font-size: 16px; } .map-jump small { display: block; color: var(--muted); font-size: 13.5px; }
+.map-jump i { margin-inline-start: auto; font-style: normal; font-weight: 700; color: var(--navy); font-size: 18px; }
+.mapc { scroll-margin-top: 70px; }
+.ch-img + .map-jump { margin-top: 14px; }

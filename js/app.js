@@ -706,6 +706,7 @@
         '<div><p class="ch-sub">' + chName(n) + ' · ' + era.long + '</p><h1>' + esc(title(n)) + '</h1></div>' +
       '</section>' +
       (TB.IMG_N && n <= TB.IMG_N ? '<img class="ch-img" src="' + TB.IMG_DIR + n + '.jpg" alt="" width="1200" height="800" onerror="this.remove()">' : '') +
+      '<button type="button" class="map-jump" id="mapJump" hidden></button>' +
       '<section class="card player" aria-label="נגן ההקראה">' +
         '<div class="pl-head"><b>🎧 מאזינות לפרק</b></div>' +
         '<div class="pl-row">' +
@@ -945,6 +946,9 @@
     else if (inner.length) { list = list.filter(p => !inJlm(p)); if (!list.some(p => p.n === JLM)) { const j = TB.MAP.places.find(p => p.n === JLM); if (j) list.push(j); } note = 'בירושלים עצמה: ' + inner.map(p => p.n).join(', ') + '.'; }
     sec.innerHTML = '<h2>🗺️ המקומות של הפרק</h2><p class="muted">לחצי על נקודה או על שם כדי לקרוא על המקום.</p>' + MAP_SHELL(false) + (note ? '<p class="tiny">' + esc(note) + '</p>' : '');
     sec.hidden = false;
+    const jb = $('#mapJump'), nm = TB.MAP.places.filter(p => p.ch.indexOf(n) >= 0).map(p => p.n).concat(far.map(p => p.n));
+    if (jb) { jb.innerHTML = '<span aria-hidden="true">🗺️</span><span><b>המקומות של הפרק במפה</b><small>' + esc(nm.slice(0, 4).join(' · ') + (nm.length > 4 ? ' ועוד ' + (nm.length - 4) : '')) + '</small></span><i aria-hidden="true">↓</i>';
+      jb.hidden = false; jb.onclick = () => sec.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
     if (!list.length) { $('.map-wrap', sec).hidden = true; }
     mapWidget(sec, list, far, o);
   }
