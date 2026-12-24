@@ -320,3 +320,9 @@ tr.now td { background: var(--gold-l); font-weight: 700; }
   .who { padding: 6px 10px; font-size: 14px; }
   .who b { max-width: 5.5em; }
 }
+
+/* כרטיס הקוד האישי בעמוד הבית */
+.code-tip { background: var(--gold-l); text-align: center; }
+.code-tip p { margin: 0 0 6px; }
+.code-tip b { font-family: "Suez One", serif; font-size: 1.35em; color: var(--navy); white-space: nowrap; }
+.code-tip .btn { margin-top: 6px; }

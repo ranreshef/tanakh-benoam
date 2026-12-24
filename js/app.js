@@ -29,7 +29,10 @@
   };
   /* ההתקדמות נשמרת לכל ספר בנפרד (books). פרופיל ישן, מלפני שהיו כמה ספרים, שייך לחומש בראשית.
      השדות done / stars / pos מצביעים תמיד על הספר הנוכחי. */
+  const newUid = () => Date.now().toString(36) + '-' + Array.from({ length: 4 }, () => Math.random().toString(36).slice(2, 8)).join('');
+  let normFix = false;
   function norm(p) {
+    if (!p.uid) { p.uid = newUid(); normFix = true; }   // מזהה פנימי – מבדיל בין שתי תלמידות שקיבלו במקרה אותו קוד
     if (!p.books) p.books = { gen: { done: p.done || {}, stars: p.stars || {}, pos: p.pos || {} } };
     if (!p.books[BK]) p.books[BK] = { done: {}, stars: {}, pos: {} };
     const b = p.books[BK];
@@ -38,6 +41,7 @@
   }
   let profiles = LS.get('tb_profiles', {}) || {};
   Object.keys(profiles).forEach(k => norm(profiles[k]));
+  if (normFix) LS.set('tb_profiles', profiles);
   let me = profiles[LS.get('tb_current', '')] || null;
 
   function save() {
@@ -47,18 +51,115 @@
     LS.set('tb_current', me.code);
   }
   function blank(code, name) { return norm({ code, name, books: {}, wins: 0, joined: Date.now() }); }
-  function newProfile(name) {
+  function freshCode() {
     let code;
     do { code = TB.CODE_WORDS[rnd(TB.CODE_WORDS.length)] + '-' + (100 + rnd(900)); } while (profiles[code]);
-    me = blank(code, name);
+    return code;
+  }
+  function newProfile(name) {
+    me = blank(freshCode(), name);
     save();
     report('join');
   }
   const doneCount = () => Object.keys(me.done).length;
   const starCount = () => Object.keys(me.stars).reduce((a, k) => a + (me.stars[k] || 0), 0);
 
+  /* ---------- שמירה בענן (רק אם הוגדרו CLOUD_URL ו-CLOUD_KEY) ----------
+     בכל שינוי האתר שולח לשרת את כל מה ששמור במכשיר על התלמידה. השרת מאחד עם מה ששמור אצלו
+     (פרק שסומן נשאר מסומן, והכוכבים הם הגבוהים מבין השניים) ומחזיר את התמונה המלאה.
+     כך אותה תלמידה יכולה ללמוד בכמה מכשירים, וגם בלי רשת שום דבר לא הולך לאיבוד. */
+  const CLOUD = !!(CFG.CLOUD_URL && CFG.CLOUD_KEY);
+  const SYNC = CLOUD || !!CFG.SHEET_ENDPOINT;
+  async function rpc(fn, body) {
+    const r = await fetch(String(CFG.CLOUD_URL).replace(/\/+$/, '') + '/rest/v1/rpc/' + fn, {
+      method: 'POST',
+      headers: { apikey: CFG.CLOUD_KEY, Authorization: 'Bearer ' + CFG.CLOUD_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if (!r.ok) throw new Error('cloud ' + r.status);
+    return r.json();
+  }
+  function stateOf(p) {
+    const st = {};
+    Object.keys(p.books || {}).forEach(k => {
+      const b = p.books[k], o = {};
+      Object.keys(b.done || {}).forEach(n => { o[n] = { d: true }; });
+      Object.keys(b.stars || {}).forEach(n => { (o[n] = o[n] || { d: false }).s = b.stars[n]; });
+      if (Object.keys(o).length) st[k] = o;
+    });
+    return st;
+  }
+  function mergeState(p, books) {
+    let changed = false;
+    Object.keys(books || {}).forEach(k => {
+      if (!p.books[k]) p.books[k] = { done: {}, stars: {}, pos: {} };
+      const b = p.books[k];
+      Object.keys(books[k] || {}).forEach(n => {
+        const c = books[k][n] || {};
+        if (c.d && !b.done[n]) { b.done[n] = Date.now(); changed = true; }
+        if (typeof c.s === 'number' && c.s > (b.stars[n] || 0)) { b.stars[n] = c.s; changed = true; }
+      });
+    });
+    return changed;
+  }
+  function markDirty(code, setName) {
+    const d = LS.get('tb_dirty', {}) || {};
+    d[code] = (setName || d[code] === 'n') ? 'n' : 1;
+    LS.set('tb_dirty', d);
+  }
+  function refreshAfterSync() {
+    const a = location.hash.replace(/^#\/?/, '').split('/')[0];
+    if (a === '' || a === 'me' || a === 'timeline') route();
+  }
+  async function syncOne(p, setName, tries) {
+    const d = LS.get('tb_dirty', {}) || {};
+    delete d[p.code]; LS.set('tb_dirty', d);
+    let j;
+    try { j = await rpc('tb_sync', { p_code: p.code, p_uid: p.uid, p_name: p.name, p_set_name: !!setName, p_state: stateOf(p) }); }
+    catch (e) { markDirty(p.code, setName); throw e; }
+    if (j && j.conflict) {
+      /* הקוד כבר שייך לתלמידה אחרת – מחליפים לקוד חדש ושומרים שוב */
+      if ((tries || 0) >= 5 || profiles[p.code] !== p) return;
+      delete profiles[p.code];
+      p.code = freshCode(); profiles[p.code] = p;
+      LS.set('tb_profiles', profiles);
+      if (me === p) { LS.set('tb_current', p.code); refreshAfterSync(); }
+      return syncOne(p, true, (tries || 0) + 1);
+    }
+    if (!j || !j.ok) return;
+    let changed = mergeState(p, j.books);
+    if (j.name && j.name !== p.name && !setName) { p.name = j.name; changed = true; }
+    if (changed && profiles[p.code] === p) { LS.set('tb_profiles', profiles); if (p === me) refreshAfterSync(); }
+  }
+  let syncing = false, syncAgain = false;
+  async function cloudSync(pull) {
+    if (!CLOUD) return;
+    if (pull && me) markDirty(me.code);   // גם בלי שינוי: מושכים מה שנשמר ממכשיר אחר
+    if (syncing) { syncAgain = true; return; }
+    syncing = true;
+    try {
+      do {
+        syncAgain = false;
+        const d = LS.get('tb_dirty', {}) || {};
+        for (const code of Object.keys(d)) {
+          const p = profiles[code];
+          if (p) await syncOne(p, d[code] === 'n');
+          else { const x = LS.get('tb_dirty', {}) || {}; delete x[code]; LS.set('tb_dirty', x); }
+        }
+      } while (syncAgain);
+    } catch (e) { /* אין רשת או שהשרת לא זמין – ננסה שוב בפעם הבאה */ }
+    syncing = false;
+  }
+  /* קוד אישי כפי שהוקלד: בלי רווחים, עם מקף רגיל, וגם "כוכב317" מתקבל */
+  function normCode(v) {
+    v = String(v || '').trim().replace(/\s+/g, '').replace(/[\u05BE\u2010-\u2015\u2212_]/g, '-');
+    const m = v.match(/^([\u05D0-\u05EA]+)(\d{3})$/);
+    return m ? m[1] + '-' + m[2] : v;
+  }
+
   /* ---------- דיווח לגיליון של המורה (רק אם הוגדר) ---------- */
   function report(event, chapter, stars) {
+    if (CLOUD && me) { markDirty(me.code, event === 'join' || event === 'rename'); cloudSync(); return; }
     if (!CFG.SHEET_ENDPOINT || !me) return;
     const q = LS.get('tb_queue', []);
     q.push({ code: me.code, name: me.name, book: BK, event, chapter: chapter || '', stars: stars == null ? '' : stars, t: Date.now() });
@@ -79,6 +180,16 @@
     flushing = false;
   }
   async function restore(code) {
+    if (CLOUD) {
+      const j = await rpc('tb_load', { p_code: code });
+      if (!j || !j.ok || !j.name) return false;
+      const p = profiles[code] || blank(code, j.name);
+      p.name = j.name;
+      if (j.uid) p.uid = j.uid;
+      mergeState(p, j.books);
+      me = p; save();
+      return true;
+    }
     const r = await fetch(CFG.SHEET_ENDPOINT + '?book=' + BK + '&code=' + encodeURIComponent(code));
     const j = await r.json();
     if (!j || !j.ok || !j.name) return false;
@@ -417,8 +528,8 @@
       h += '<form id="nameForm" autocomplete="off"><label for="nm">איך קוראים לך?</label>' +
         '<input id="nm" maxlength="20" placeholder="השם שלך" required>' +
         '<button class="btn primary big">יוצאות לדרך 🚀</button></form>' +
-        '<p class="tiny">בלי הרשמה ובלי סיסמה – ההתקדמות נשמרת במכשיר הזה.</p>';
-      if (CFG.SHEET_ENDPOINT) {
+        '<p class="tiny">' + (SYNC ? 'בלי סיסמה. ההתקדמות שלך נשמרת, ותקבלי קוד אישי שאיתו אפשר להמשיך מכל מכשיר.' : 'בלי הרשמה ובלי סיסמה – ההתקדמות נשמרת במכשיר הזה.') + '</p>';
+      if (SYNC) {
         h += '<details class="restore"><summary>יש לי כבר קוד אישי</summary>' +
           '<form id="codeForm"><input id="cd" placeholder="למשל: כוכב-317" required><button class="btn">להמשיך מאיפה שהפסקתי</button></form>' +
           '<p class="tiny" id="cdMsg"></p></details>';
@@ -445,7 +556,7 @@
       e.preventDefault();
       const msg = $('#cdMsg'); msg.textContent = 'מחפשים…';
       try {
-        const ok = await restore($('#cd').value.trim().replace(/\s+/g, ''));
+        const ok = await restore(normCode($('#cd').value));
         if (ok) { go('#/'); toast('מצאנו אותך, ' + me.name + '! ממשיכות 🎉'); }
         else msg.textContent = 'לא מצאנו את הקוד הזה. בדקי שכתבת נכון, או בקשי מהמורה.';
       } catch (err) { msg.textContent = 'לא הצלחנו להתחבר כרגע. נסי שוב בעוד רגע.'; }
@@ -461,6 +572,9 @@
       '<p>' + (dc === 0 ? esc(TB.TXT.start) : dc >= N ? 'סיימת את כל ' + TB.BOOK_LONG + ' – אלופה!' : 'כבר ' + dc + ' פרקים באוסף שלך. ממשיכות!') + '</p></div>' +
       '<div class="ring" style="--p:' + pct + '" role="img" aria-label="' + dc + ' פרקים מתוך ' + N + '"><b>' + dc + '</b><span>מתוך ' + N + '</span></div></section>';
 
+    if (SYNC && !me.seenCode) h += '<section class="card code-tip"><p>🔑 הקוד האישי שלך: <b>' + esc(me.code) + '</b></p>' +
+      '<p class="muted">כדאי לרשום אותו. איתו אפשר להמשיך מכל טלפון או מחשב.</p>' +
+      '<button type="button" class="btn soft" id="okCode">רשמתי 👍</button></section>';
     if (nx) h += '<a class="btn primary big cont" href="#/p/' + nx + '"><span aria-hidden="true">▶</span> ' + (dc ? 'ממשיכות' : 'מתחילות') + ': ' + chShort(nx) + ' – ' + esc(title(nx)) + '</a>';
     else h += '<a class="btn gold big cont" href="#/games">🎉 סיימת את כל הפרקים הפתוחים! בואי לשחק באלופות התנ"ך</a>';
 
@@ -482,6 +596,8 @@
     });
     h += '</section>';
     app.innerHTML = h;
+    const okc = $('#okCode');
+    if (okc) okc.onclick = () => { me.seenCode = 1; save(); viewHome(); };
   }
 
   /* ----- עמוד פרק ----- */
@@ -806,7 +922,7 @@
       '<section class="card me-card"><div class="me-name"><span>' + esc(me.name) + '</span><button type="button" class="btn link" id="editName">שינוי שם</button></div>' +
       '<div class="stats"><div><b>' + dc + '</b><span>פרקים</span></div><div><b>' + starCount() + '</b><span>כוכבים</span></div><div><b>' + (me.wins || 0) + '</b><span>ניצחונות</span></div></div>' +
       '<div class="code-box"><span>הקוד האישי שלי</span><b>' + esc(me.code) + '</b><small>' +
-      (CFG.SHEET_ENDPOINT ? 'כדאי לרשום את הקוד – איתו אפשר להמשיך גם ממכשיר אחר.' : 'זה הקוד שלך בחוג.') + '</small></div></section>' +
+      (SYNC ? 'כדאי לרשום את הקוד – איתו אפשר להמשיך גם ממכשיר אחר.' : 'זה הקוד שלך בחוג.') + '</small></div></section>' +
       '<section class="card"><h2>אלבום המדבקות <small>' + dc + ' מתוך ' + N + '</small></h2><div class="album">';
     for (let n = 1; n <= N; n++) {
       if (TB.PARTS.length > 1) TB.PARTS.forEach(p => { if (p.from === n) h += '<h3 class="alb-part">' + p.name + '</h3>'; });
@@ -834,7 +950,39 @@
   }
 
   /* ----- עמוד המורה ----- */
-  let teacherIn = false;
+  let teacherIn = false, teacherCode = '';
+  /* רשימת כל התלמידות מהענן – רק למי שיודע את קוד המורה (נבדק בשרת) */
+  async function cloudList() {
+    const box = $('#cloudList');
+    if (!box) return;
+    let j;
+    try { j = await rpc('tb_teacher', { p_teacher: teacherCode }); }
+    catch (e) { if ($('#cloudList') === box) box.innerHTML = '<p class="muted">לא הצלחנו להתחבר לענן כרגע. נסו לרענן את העמוד.</p>'; return; }
+    if ($('#cloudList') !== box) return;
+    if (!j || !j.ok) { box.innerHTML = '<p class="muted">' + (j && j.locked ? 'היו יותר מדי ניסיונות עם קוד שגוי. הרשימה תיפתח שוב בעוד שעה.' : 'קוד המורה לא התקבל בשרת.') + '</p>'; return; }
+    const list = j.students || [];
+    if (!list.length) { box.innerHTML = '<p class="muted">עוד אין תלמידות רשומות. ברגע שבת תכתוב את שמה באתר – היא תופיע כאן.</p>'; return; }
+    const fmtD = v => { const d = new Date(v); return isNaN(d) ? '' : d.toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' }); };
+    box.innerHTML = '<p class="muted">' + (list.length === 1 ? 'תלמידה אחת רשומה' : list.length + ' תלמידות רשומות') + '. הפרקים והכוכבים הם של ' + TB.BOOK_LONG + '.</p>' +
+      '<div class="tbl"><table><thead><tr><th>שם</th><th>קוד אישי</th><th>פרקים</th><th>כוכבים</th><th>הפרק האחרון</th><th>פעילות אחרונה</th><th></th></tr></thead><tbody>' +
+      list.map(st => {
+        const b = (st.books || {})[BK] || {};
+        const done = Object.keys(b).filter(n => b[n] && b[n].d).map(Number).filter(n => n >= 1 && n <= N).sort((x, y) => x - y);
+        const stars = Object.keys(b).reduce((a, n) => a + ((b[n] && b[n].s) || 0), 0);
+        return '<tr><td><b>' + esc(st.name) + '</b></td><td>' + esc(st.code) + '</td><td>' + done.length + ' מתוך ' + N + '</td><td>' + stars + '</td><td>' +
+          (done.length ? chShort(done[done.length - 1]) : '–') + '</td><td>' + fmtD(st.seen) + '</td>' +
+          '<td><button type="button" class="btn soft" data-cdel="' + esc(st.code) + '" data-cname="' + esc(st.name) + '">מחיקה</button></td></tr>';
+      }).join('') + '</tbody></table></div>';
+    $$('[data-cdel]').forEach(b => {
+      b.onclick = async () => {
+        if (!window.confirm('למחוק את ' + b.dataset.cname + ' (' + b.dataset.cdel + ') מהרשימה?\nהשם וההתקדמות שלה יימחקו מהענן. אי אפשר לבטל.')) return;
+        b.disabled = true;
+        try { await rpc('tb_teacher_remove', { p_teacher: teacherCode, p_code: b.dataset.cdel }); toast('התלמידה נמחקה מהרשימה'); }
+        catch (e) { toast('לא הצלחנו למחוק כרגע'); }
+        cloudList();
+      };
+    });
+  }
   function viewTeacher() {
     chrome('', 'עמוד המורה');
     if (!teacherIn) {
@@ -844,7 +992,7 @@
         '<a class="btn link" href="#/">חזרה לאתר</a></section>';
       $('#tForm').onsubmit = e => {
         e.preventDefault();
-        if ($('#tc').value.trim() === String(CFG.TEACHER_CODE || '')) { teacherIn = true; viewTeacher(); }
+        if ($('#tc').value.trim() === String(CFG.TEACHER_CODE || '')) { teacherIn = true; teacherCode = $('#tc').value.trim(); viewTeacher(); }
         else $('#tMsg').textContent = 'הקוד לא נכון.';
       };
       return;
@@ -857,10 +1005,14 @@
       : (Date.now() < sc.start
         ? '<li>🟢 החוג מתחיל ב־' + fmtD(sc.start) + '. כבר עכשיו פתוחים הפרקים ' + TB.rangeName(1, sc.open) + ', וכל יום ראשון נפתחים ' + PER + ' פרקים נוספים.</li>'
         : '<li>🟢 החוג התחיל ב־' + fmtD(sc.start) + '. עכשיו <b>שבוע ' + sc.week + '</b>, פתוחים הפרקים ' + TB.rangeName(1, sc.open) + '.</li>');
-    h += CFG.SHEET_ENDPOINT
+    h += CLOUD
+      ? '<li>🟢 השמירה בענן פעילה – כל תלמידה נרשמת בשמה, ההתקדמות שלה נשמרת, ועם הקוד האישי היא ממשיכה מכל מכשיר.</li>'
+      : CFG.SHEET_ENDPOINT
       ? '<li>🟢 גיליון ההתקדמות מחובר – כל סיום פרק נרשם בגיליון שלך ב-Google Sheets.</li>'
       : '<li>🟡 גיליון ההתקדמות עוד לא מחובר – בינתיים ההתקדמות נשמרת רק במכשיר של כל תלמידה.</li>';
     h += '<li>את ההגדרות משנים בקובץ <code>js/config.js</code> (תאריך פתיחה, שבועות חופשה, כתובת הגיליון, קוד המורה).</li></ul></section>';
+
+    if (CLOUD) h += '<section class="card"><h2>כל התלמידות</h2><div id="cloudList"><p class="muted">טוען את הרשימה…</p></div></section>';
 
     /* תלמידות שרשומות במכשיר הזה – אפשר להסיר שם שלא בשימוש */
     const devList = Object.keys(profiles).map(k => profiles[k]);
@@ -887,6 +1039,7 @@
         (TB.Q[n] || []).map(a => '<li>' + esc(a[0]) + '<br><b>' + esc(a[1]) + '</b> <span class="muted">/ ' + esc(a[2]) + ' / ' + esc(a[3]) + '</span></li>').join('') + '</ol></details>';
     }
     app.innerHTML = h + '</section><p class="center"><a class="btn link" href="#/">חזרה לאתר</a></p>';
+    if (CLOUD) cloudList();
     $$('[data-del]').forEach(b => {
       b.onclick = () => {
         const p = profiles[b.dataset.del];
@@ -921,7 +1074,8 @@
 
   $('#footSchool').textContent = CFG.SCHOOL || '';
   window.addEventListener('hashchange', route);
-  window.addEventListener('online', flush);
+  window.addEventListener('online', () => { flush(); cloudSync(); });
   route();
   flush();
+  cloudSync(true);
 })();
