@@ -101,6 +101,8 @@ window.TB = (function () {
     KEY, BOOK, BOOK_LONG, PARTS, TITLES, EMOJI, ERAS, BIG, PAST, TXT, CODE_WORDS,
     DIR: "data/kings/",   // קובצי הפסוקים
     HAS_X: true,          // יש קובצי הסבר בתיקייה x
+    HAS_H: true,          // יש קובצי העשרה בתיקייה h
+    IMG_DIR: "img/kings/", IMG_N: 0,   // לכמה פרקים (מהראשון) יש איור
     BLOB_SEEK: false,     // אין צורך להוריד את הקובץ כדי לדלג בו
     heb, chNum, part, chName, chShort, rangeName, url929, urlMamre, eraOf
   };

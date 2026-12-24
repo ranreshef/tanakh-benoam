@@ -651,6 +651,25 @@
     } catch (e) { return null; }
   }
 
+  /* קטעי העשרה לפרק (אם יש) */
+  const hCache = {};
+  async function loadH(n) {
+    if (!TB.HAS_H) return null;
+    if (hCache[n]) return hCache[n];
+    try {
+      const r = await fetch(TB.DIR + 'h/' + n + '.json');
+      if (!r.ok) return null;
+      const j = await r.json();
+      return (hCache[n] = j && Array.isArray(j.items) && j.items.length ? j.items : null);
+    } catch (e) { return null; }
+  }
+  const H_KIND = { know: 'הידעת?', place: 'איפה זה היום?', find: 'מן הממצאים', word: 'ביטוי מהפרק', talk: 'לדבר על זה' };
+  function enrichHtml(items) {
+    return items.map((x, i) => '<details class="en-item k-' + esc(x.k) + '"' + (i === 0 ? ' open' : '') + '><summary><span class="en-i" aria-hidden="true">' + esc(x.i || '💡') + '</span>' +
+      '<span class="en-h"><small>' + (H_KIND[x.k] || 'העשרה') + '</small>' + (x.k === 'talk' ? '' : '<b>' + esc(x.t) + '</b>') + '</span></summary>' +
+      '<p>' + esc(x.b) + (x.v && x.k !== 'talk' ? ' <span class="en-v">(פסוק ' + TB.heb(x.v).replace(/['"]/g, '') + ')</span>' : '') + '</p></details>').join('');
+  }
+
   function viewChapter(n) {
     chrome('home', chName(n) + ' – ' + title(n));
     if (!isOpen(n)) {
@@ -684,6 +703,7 @@
         '<div class="ch-emo" aria-hidden="true">' + emo(n) + '</div>' +
         '<div><p class="ch-sub">' + chName(n) + ' · ' + era.long + '</p><h1>' + esc(title(n)) + '</h1></div>' +
       '</section>' +
+      (TB.IMG_N && n <= TB.IMG_N ? '<img class="ch-img" src="' + TB.IMG_DIR + n + '.jpg" alt="" width="1200" height="800" onerror="this.remove()">' : '') +
       '<section class="card player" aria-label="נגן ההקראה">' +
         '<div class="pl-head"><b>🎧 מאזינות לפרק</b></div>' +
         '<div class="pl-row">' +
@@ -703,6 +723,8 @@
         '<label class="xtog" id="xTog" hidden><input type="checkbox" id="xChk"><span class="sw" aria-hidden="true"></span><span>💡 הסבר בעברית פשוטה מתחת לכל פסוק</span></label>' +
         '<div class="psukim" id="psukim"><p class="muted">הפרק נטען…</p></div>' +
       '</section>' +
+      '<section class="card enrich" id="enrich" hidden><h2>🔎 העשרה</h2>' +
+        '<p class="muted">דברים קטנים ומעניינים מסביב לפרק. לחצי על כל אחד כדי לפתוח.</p><div id="enrichList"></div></section>' +
       '<section class="card quiz"><h2>✨ שלוש שאלות על הפרק</h2>' +
         '<p class="muted">רק בשביל הכיף – אפשר לנסות כמה פעמים שרוצים.</p><div id="quiz"></div></section>' +
       '<section class="finish" id="finish"></section>' +
@@ -750,6 +772,14 @@
       }
       draw();
     }).catch(() => { ps.innerHTML = '<p class="muted">לא הצלחנו לטעון את הפסוקים. נסי לרענן את העמוד.</p>'; });
+
+    /* העשרה */
+    loadH(n).then(items => {
+      const box = $('#enrich');
+      if (!items || !box || !$('#psukim') || $('#psukim') !== ps) return;
+      $('#enrichList').innerHTML = enrichHtml(items);
+      box.hidden = false;
+    });
 
     /* שאלות */
     const qb = $('#quiz');
@@ -800,7 +830,8 @@
     chrome('timeline', 'ציר הזמן');
     const cur = nextChapter() || Math.min(N, openUpTo());
     const curEra = TB.eraOf(cur);
-    let h = '<h1 class="page-h">ציר הזמן</h1><section class="card"><h2>התמונה הגדולה של התנ"ך</h2><ol class="bigtl">';
+    let h = '<h1 class="page-h">ציר הזמן</h1>' + (TB.TL ? '<section class="card kt-card" id="ktCard"></section>' : '') +
+      '<section class="card"><h2>התמונה הגדולה של התנ"ך</h2><ol class="bigtl">';
     TB.BIG.forEach(b => {
       const here = b.era === curEra, past = !!b.past || (b.era != null && b.era < curEra), later = b.era == null && !b.past;
       h += '<li class="' + (here ? 'here' : past ? 'past' : later ? 'later' : '') + '"><span class="dot"></span><div><b>' + b.t + '</b><small>' + b.s + '</small></div>' +
@@ -818,6 +849,98 @@
       h += '</ol></div>';
     });
     app.innerHTML = h + '</section>';
+    if (TB.TL) kingsTimeline($('#ktCard'), cur);
+  }
+
+  /* ----- ציר הזמן המפורט: מלכים, נביאים והעולם, זה מול זה ----- */
+  function kingsTimeline(box, cur) {
+    const T = TB.TL, PX = 5.2, GAP = 3;
+    const need = k => Math.max(50, (k.s || k.n).length * 9.5 + 22);
+    /* ציר "נמתח": כל מלך מקבל רוחב שמספיק לשמו, גם אם מלך שבוע */
+    const kings = T.united.concat(T.judah, T.israel);
+    const pts = Array.from(new Set([T.from, T.to].concat(...kings.map(k => [k.a, k.b])))).sort((a, b) => a - b);
+    const w = pts.slice(1).map((p, i) => (p - pts[i]) * PX);
+    for (let pass = 0; pass < 3; pass++) kings.forEach(k => {
+      const ix = []; pts.forEach((p, i) => { if (i < w.length && p >= k.a - 1e-9 && pts[i + 1] <= k.b + 1e-9) ix.push(i); });
+      const sum = ix.reduce((t, i) => t + w[i], 0), lack = need(k) + GAP - sum;
+      if (lack > 0 && ix.length) ix.forEach(i => { w[i] += lack / ix.length; });
+    });
+    const cum = [0]; w.forEach(v => cum.push(cum[cum.length - 1] + v));
+    const X = t => {
+      t = Math.max(T.from, Math.min(T.to, t));
+      let i = 0; while (i < pts.length - 2 && pts[i + 1] <= t) i++;
+      return cum[i] + (t - pts[i]) / (pts[i + 1] - pts[i]) * w[i];
+    };
+    const W = Math.ceil(cum[cum.length - 1]);
+
+    /* שורות: פריטים שחופפים בזמן מסודרים זה מתחת לזה */
+    function rows(list, minW) {
+      const ends = [];
+      return list.slice().sort((a, b) => a.a - b.a).map(k => {
+        const x = X(k.a), ww = Math.max(X(k.b) - x, minW(k));
+        let r = ends.findIndex(e => e <= x - 4); if (r < 0) r = ends.length;
+        ends[r] = x + ww;
+        return { k, x, w: ww, r };
+      });
+    }
+    const pr = rows(T.prophets, k => (k.s || k.n).length * 8.6 + 20);
+    const wr = rows(T.world, k => (k.s || k.n).length * 8.2 + 34);
+    const nRows = a => a.reduce((m, o) => Math.max(m, o.r + 1), 1);
+    const H_EV = 58, H_K = 48, H_P = 30, H_W = 30;
+    const nP = nRows(pr), nW = nRows(wr);
+    const yJ = H_EV, yI = yJ + H_K, yP = yI + H_K + 6, yW = yP + nP * H_P + 6, H = yW + nW * H_W + 26;
+
+    const all = [];
+    const add = (k, kind) => { all.push({ k, kind }); return all.length - 1; };
+    const GOOD = "עשה הישר בעיני ה'", BAD = "עשה הרע בעיני ה'";
+    const rate = k => (k.r === 'g' ? '<i class="kt-r g">✓</i>' : k.r === 'b' ? '<i class="kt-r b">✗</i>' : k.r === 'm' ? '<i class="kt-r m">±</i>' : '');
+    const bar = (k, kind, x, ww, y, hh) => '<button type="button" class="kt-b ' + kind + '" data-i="' + add(k, kind) + '" style="right:' + x.toFixed(1) + 'px;width:' + (ww - GAP).toFixed(1) + 'px;top:' + y + 'px;height:' + (hh - 4) + 'px">' +
+      '<b>' + esc(k.s || k.n) + '</b>' + (k.y && ww > need(k) + 6 ? '<small>' + esc(k.y) + '</small>' : '') + rate(k) + '</button>';
+    let h = '';
+    /* אירועים: תווית ממורכזת מעל הקו; תוויות קרובות יורדות לשורה שנייה */
+    const evEnd = [-1e9, -1e9];
+    T.events.forEach(e => {
+      const x = X(e.at), half = (e.n.length * 7.4 + 40) / 2;
+      const r = evEnd[0] <= x - half - 6 ? 0 : 1;
+      evEnd[r] = x + half;
+      h += '<i class="kt-line" style="right:' + x.toFixed(1) + 'px;top:' + (r ? 52 : 26) + 'px"></i><button type="button" class="kt-ev" data-i="' + add(e, 'ev') + '" style="right:' + x.toFixed(1) + 'px;top:' + (r ? 28 : 2) + 'px">' +
+        '<b><span aria-hidden="true">' + e.i + '</span> ' + esc(e.n) + '</b></button>';
+    });
+    T.united.forEach(k => { h += bar(k, 'un', X(k.a), X(k.b) - X(k.a), yJ, H_K * 2); });
+    T.judah.forEach(k => { h += bar(k, 'ju', X(k.a), X(k.b) - X(k.a), yJ, H_K); });
+    T.israel.forEach(k => { h += bar(k, 'is', X(k.a), X(k.b) - X(k.a), yI, H_K); });
+    pr.forEach(o => { h += bar(o.k, 'pr', o.x, o.w + GAP, yP + o.r * H_P, H_P); });
+    wr.forEach(o => { h += bar(o.k, 'wo' + (o.k.app ? ' app' : ''), o.x, o.w + GAP, yW + o.r * H_W, H_W); });
+    const xh = X(T.chAt[cur] != null ? T.chAt[cur] : T.from);
+    h += '<i class="kt-here" style="right:' + xh.toFixed(1) + 'px"><em>אנחנו כאן</em></i>';
+    /* אחרי גלות עשרת השבטים שורת ישראל ריקה */
+    h += '<span class="kt-gone" style="right:' + (X(260) + 10).toFixed(1) + 'px;top:' + (yI + 12) + 'px">ממלכת ישראל גלתה</span>';
+
+    const lab = (t, y, hh, cls) => '<span class="' + (cls || '') + '" style="top:' + y + 'px;height:' + hh + 'px">' + t + '</span>';
+    box.innerHTML = '<h2>מי חי מתי? מלכים, נביאים והעולם</h2>' +
+      '<p class="muted">גררי את הציר הצידה, ולחצי על כל שם כדי לקרוא עליו. למעלה מלכי יהודה, ומתחתם מלכי ישראל באותן שנים.</p>' +
+      '<div class="kt"><div class="kt-labs" style="height:' + H + 'px" aria-hidden="true">' +
+        lab('אירועים', 0, H_EV) + lab('יהודה', yJ, H_K, 'ju') + lab('ישראל', yI, H_K, 'is') + lab('נביאים', yP, nP * H_P, 'pr') + lab('בעולם', yW, nW * H_W, 'wo') + '</div>' +
+      '<div class="kt-scroll" id="ktScroll" tabindex="0" aria-label="ציר הזמן של ספר מלכים"><div class="kt-in" style="width:' + W + 'px;height:' + H + 'px">' + h + '</div></div></div>' +
+      '<p class="kt-leg"><span><i class="kt-r g">✓</i> ' + GOOD + '</span><span><i class="kt-r b">✗</i> ' + BAD + '</span><span><i class="kt-r m">±</i> גם וגם</span></p>' +
+      '<div class="kt-info" id="ktInfo" aria-live="polite"><p class="muted">👆 לחצי על מלך, נביא או אירוע בציר.</p></div>' +
+      '<p class="tiny">הציר בנוי לפי שנות המלוכה שכתובות בספר מלכים. הוא נועד להתמצאות, ואינו לוח שנים מדויק.</p>';
+
+    const sc = $('#ktScroll'), info = $('#ktInfo');
+    const center = x => { const v = Math.max(0, x - sc.clientWidth / 2); sc.scrollLeft = -v; if (v > 0 && sc.scrollLeft === 0) sc.scrollLeft = sc.scrollWidth - sc.clientWidth - v; };
+    center(xh);
+    const KIND = { un: 'מלך על כל ישראל', ju: 'מלך יהודה', is: 'מלך ישראל', pr: 'נביא', wo: 'בעולם', ev: 'אירוע' };
+    box.onclick = e => {
+      const b = e.target.closest('[data-i]'); if (!b) return;
+      const o = all[+b.dataset.i], k = o.k, kind = o.kind.split(' ')[0];
+      box.querySelectorAll('.on').forEach(x => x.classList.remove('on')); b.classList.add('on');
+      let t = '<p class="kt-kind ' + kind + '">' + (kind === 'wo' && k.w ? 'בעולם · ' + esc(k.w) : k.n === 'עתליה' ? 'מלכה ביהודה' : k.n === 'חולדה' ? 'נביאה' : KIND[kind]) + '</p><h3>' + (k.i ? k.i + ' ' : '') + esc(k.n) + '</h3>';
+      if (k.y) t += '<p class="kt-y">' + (k.n === 'עתליה' ? 'מלכה ' : 'מלך ') + esc(k.y) + (k.r === 'g' ? ' · ' + GOOD : k.r === 'b' ? ' · ' + BAD : '') + '</p>';
+      if (k.d) t += '<p>' + esc(k.d) + '</p>';
+      if (k.ch) t += isOpen(k.ch) ? '<a class="btn soft" href="#/p/' + k.ch + '">' + emo(k.ch) + ' ' + chName(k.ch) + ': ' + esc(title(k.ch)) + ' ←</a>'
+        : '<p class="tiny">🔒 ' + chName(k.ch) + ' ייפתח בשבוע ' + weekOf(k.ch) + ' של החוג.</p>';
+      info.innerHTML = t;
+    };
   }
 
   /* ----- אלופות התנ"ך: משחקים ----- */
@@ -1019,6 +1142,106 @@
       };
     });
   }
+  /* באותה לשונית זוכרים שהמורה כבר נכנס */
+  function teacherRestore() {
+    if (teacherIn || !CLOUD) return;
+    let sv = '';
+    try { sv = sessionStorage.getItem('tb_teacher') || ''; } catch (err) { /* לא נורא */ }
+    if (sv) { teacherIn = true; teacherCode = sv; }
+  }
+
+  /* ----- מסך המפגש השבועי: שקפים גדולים להקרנה בכיתה ----- */
+  const meetScore = [0, 0];
+  async function viewMeet(w) {
+    teacherRestore();
+    if (!teacherIn) { location.hash = '#/teacher'; return; }
+    const weeks = Math.ceil(N / PER);
+    w = Math.max(1, Math.min(weeks, w));
+    const a = (w - 1) * PER + 1, b = Math.min(N, w * PER), chs = range(a, b);
+    const nx = b < N ? range(b + 1, Math.min(N, b + PER)) : [];
+    const M = (TB.MEET && TB.MEET[w]) || {};
+    document.body.classList.add('meeting');
+    document.title = 'מפגש שבוע ' + w + ' · תנ"ך בנועם';
+    app.innerHTML = '<section class="card center"><p class="lead">מכין את מסך המפגש…</p></section>';
+    const xs = await Promise.all(chs.map(loadX)), hs = await Promise.all(chs.map(loadH));
+    if (location.hash.replace(/^#\/?/, '') !== 'meet/' + w && location.hash.replace(/^#\/?/, '') !== 'meet') return;
+
+    const S = [];   // השקפים
+    const chip = n => '<span class="m-chip"><i aria-hidden="true">' + emo(n) + '</i><b>' + chShort(n) + '</b><small>' + esc(title(n)) + '</small></span>';
+    S.push('<p class="m-kick">תנ"ך בנועם · מפגש שבוע ' + w + '</p><h1>' + (TB.part(a) === TB.part(b) ? TB.part(a) + ' · פרקים ' + TB.chNum(a) + '–' + TB.chNum(b) : TB.rangeName(a, b)) + '</h1><div class="m-chips">' + chs.map(chip).join('') + '</div>');
+    /* מה קרה בפרקים */
+    S.push('<p class="m-kick">נזכרות יחד</p><h2>מה קרה בארבעת הפרקים?</h2><div class="m-recap">' + chs.map((n, i) =>
+      '<div><h3><span aria-hidden="true">' + emo(n) + '</span> ' + chShort(n) + ' · ' + esc(title(n)) + '</h3><ul>' +
+      ((xs[i] && xs[i].s) || []).map(t => '<li>' + esc(t[1]) + '</li>').join('') + '</ul></div>').join('') + '</div>' +
+      '<p class="m-tip">מי מספרת במשפט אחד מה קרה בכל פרק?</p>');
+    /* חידון קבוצתי: שתי שאלות מכל פרק */
+    const qs = [];
+    chs.forEach(n => (TB.Q[n] || []).slice(0, 2).forEach(q => qs.push({ n, q: q[0], right: q[1], opts: shuffle(q.slice(1)) })));
+    qs.forEach((q, i) => S.push('<p class="m-kick">חידון קבוצתי · שאלה ' + (i + 1) + ' מתוך ' + qs.length + ' · ' + chShort(q.n) + '</p><h2>' + esc(q.q) + '</h2>' +
+      '<div class="m-opts">' + q.opts.map(o => '<button type="button" class="m-opt" data-ok="' + (o === q.right ? 1 : 0) + '">' + esc(o) + '</button>').join('') + '</div>'));
+    /* מי אמר למי */
+    const quotes = (TB.QUOTES || []).filter(q => q.ch >= a && q.ch <= b).slice(0, 3);
+    quotes.forEach((q, i) => S.push('<p class="m-kick">מי אמר? · ' + (i + 1) + ' מתוך ' + quotes.length + '</p><blockquote class="m-quote">״' + esc(q.t) + '״</blockquote>' +
+      '<div class="m-reveal"><button type="button" class="btn gold" data-reveal>מי אמר את זה?</button><p hidden><b>' + esc(q.who) + '</b> <span class="muted">(' + chShort(q.ch) + ')</span></p></div>'));
+    /* הסיפור לעומק */
+    if (M.deep) S.push('<p class="m-kick">הסיפור של השבוע · ' + chShort(M.deep.ch) + '</p><h2><span aria-hidden="true">' + emo(M.deep.ch) + '</span> ' + esc(M.deep.t) + '</h2>' +
+      '<ol class="m-qs">' + M.deep.q.map(t => '<li>' + esc(t) + '</li>').join('') + '</ol>' +
+      '<p class="m-tip"><a href="#/p/' + M.deep.ch + '" target="_blank" rel="noopener">לפתיחת הפרק בלשונית חדשה ↗</a></p>');
+    /* הידעת */
+    const facts = [];
+    chs.forEach((n, i) => { const it = (hs[i] || []).find(x => x.k !== 'talk'); if (it) facts.push({ n, it }); });
+    if (facts.length) S.push('<p class="m-kick">העשרה</p><h2>הידעת?</h2><div class="m-facts">' + facts.map(f =>
+      '<details><summary><span aria-hidden="true">' + esc(f.it.i || '💡') + '</span> ' + esc(f.it.t) + ' <small>' + chShort(f.n) + '</small></summary><p>' + esc(f.it.b) + '</p></details>').join('') + '</div>');
+    /* לדבר על זה */
+    const tk = M.deep ? (hs[chs.indexOf(M.deep.ch)] || []).find(x => x.k === 'talk') : (hs.find(h => h) || []).find(x => x.k === 'talk');
+    if (tk) S.push('<p class="m-kick">לדבר על זה</p><h2 class="m-talk">' + esc(tk.b) + '</h2>');
+    /* פעילות */
+    if (M.act) S.push('<p class="m-kick">פעילות</p><h2>🎭 ' + esc(M.act.t) + '</h2><p class="m-big">' + esc(M.act.b) + '</p>' + (M.act.m ? '<p class="m-tip">מה צריך: ' + esc(M.act.m) + '</p>' : ''));
+    /* בשבוע הבא */
+    if (nx.length) S.push('<p class="m-kick">בשבוע הבא · ' + TB.rangeName(nx[0], nx[nx.length - 1]) + '</p>' +
+      (M.next ? '<h2 class="m-hook">' + esc(M.next.hook) + '</h2>' : '<h2>ומה מחכה לנו בשבוע הבא?</h2>') + '<div class="m-chips">' + nx.map(chip).join('') + '</div>' +
+      (M.next && M.next.words ? '<div class="m-words">' + M.next.words.map(x => '<span><b>' + esc(x[0]) + '</b> ' + esc(x[1]) + '</span>').join('') + '</div>' : '') +
+      (M.next && M.next.who ? '<p class="m-tip">נפגוש את: ' + esc(M.next.who) + '</p>' : ''));
+    S.push('<p class="m-kick">עד המפגש הבא</p><h2>' + (nx.length ? 'מאזינות, קוראות ואוספות ' + nx.length + ' מדבקות חדשות' : 'סיימנו את ' + TB.BOOK_LONG + '. כל הכבוד!') + '</h2>' +
+      '<p class="m-big">' + (nx.length ? 'באתר החוג נפתחים הפרקים של השבוע. מי שמסיימת פרק מקבלת מדבקה לאוסף.' : 'אפשר לחזור לכל פרק באתר, לשחק ולהשלים את אלבום המדבקות.') + '</p>' +
+      '<p class="m-score-end">קבוצה א׳: <b id="mEndA"></b> · קבוצה ב׳: <b id="mEndB"></b></p>');
+
+    let i = 0;
+    app.innerHTML = '<div class="meet"><div class="m-top"><a class="m-x" href="#/teacher" aria-label="יציאה ממסך המפגש">✕ יציאה</a>' +
+      '<div class="m-score"><button type="button" data-t="0">קבוצה א׳ <b></b></button><button type="button" data-t="1">קבוצה ב׳ <b></b></button></div>' +
+      '<button type="button" class="m-full" id="mFull">⛶ מסך מלא</button></div>' +
+      '<div class="m-slide" id="mSlide" aria-live="polite"></div>' +
+      '<div class="m-nav"><button type="button" class="btn soft" id="mPrev">→ הקודם</button><span id="mPos"></span><button type="button" class="btn primary" id="mNext">הבא ←</button></div></div>';
+    const sl = $('#mSlide');
+    const score = () => { $$('.m-score button').forEach(bt => { bt.querySelector('b').textContent = meetScore[+bt.dataset.t]; }); const ea = $('#mEndA'); if (ea) { ea.textContent = meetScore[0]; $('#mEndB').textContent = meetScore[1]; } };
+    function show(k) {
+      i = Math.max(0, Math.min(S.length - 1, k));
+      sl.innerHTML = '<div class="m-in">' + S[i] + '</div>'; sl.scrollTop = 0;
+      $('#mPos').textContent = (i + 1) + ' / ' + S.length;
+      $('#mPrev').disabled = i === 0; $('#mNext').disabled = i === S.length - 1;
+      score();
+    }
+    $('#mPrev').onclick = () => show(i - 1);
+    $('#mNext').onclick = () => show(i + 1);
+    $('#mFull').onclick = () => { const el = document.documentElement; if (document.fullscreenElement) document.exitFullscreen(); else if (el.requestFullscreen) el.requestFullscreen().catch(() => {}); };
+    $$('.m-score button').forEach(bt => { bt.onclick = () => { meetScore[+bt.dataset.t]++; score(); }; bt.oncontextmenu = e => { e.preventDefault(); meetScore[+bt.dataset.t] = Math.max(0, meetScore[+bt.dataset.t] - 1); score(); }; });
+    sl.onclick = e => {
+      const o = e.target.closest('.m-opt');
+      if (o) { const ok = o.dataset.ok === '1'; o.classList.add(ok ? 'ok' : 'no'); if (ok) { $$('.m-opt', sl).forEach(x => { x.disabled = true; }); party('⭐'); } return; }
+      const r = e.target.closest('[data-reveal]');
+      if (r) { r.hidden = true; r.nextElementSibling.hidden = false; }
+    };
+    if (meetKey) document.removeEventListener('keydown', meetKey);
+    meetKey = e => {
+      if (!document.body.classList.contains('meeting')) return;
+      if (e.key === 'ArrowLeft' || e.key === 'PageDown' || e.key === ' ') { e.preventDefault(); show(i + 1); }
+      else if (e.key === 'ArrowRight' || e.key === 'PageUp') { e.preventDefault(); show(i - 1); }
+    };
+    document.addEventListener('keydown', meetKey);
+    show(0);
+  }
+  let meetKey = null;
+
   function viewTeacher() {
     chrome('', 'עמוד המורה');
     if (!teacherIn && CLOUD) {
@@ -1080,13 +1303,13 @@
         '<button type="button" class="btn soft" data-del="' + esc(p.code) + '">הסרה</button></li>').join('') + '</ul>';
     h += '</section>';
 
-    h += '<section class="card"><h2>לוח הפרקים של ' + TB.BOOK_LONG + ' – ' + PER + ' פרקים בשבוע</h2><div class="tbl"><table><thead><tr><th>שבוע</th>' + (sc.preview ? '' : '<th>מתחיל ב־</th>') + '<th>פרקים</th><th>נושאים</th></tr></thead><tbody>';
+    h += '<section class="card"><h2>לוח הפרקים של ' + TB.BOOK_LONG + ' – ' + PER + ' פרקים בשבוע</h2><div class="tbl"><table><thead><tr><th>שבוע</th>' + (sc.preview ? '' : '<th>מתחיל ב־</th>') + '<th>פרקים</th><th>נושאים</th><th>מפגש</th></tr></thead><tbody>';
     let cal = 0;
     for (let w = 1; (w - 1) * PER < N; w++) {
       const a = (w - 1) * PER + 1, b = Math.min(N, w * PER);
       let dt = '';
       if (!sc.preview) { while (sc.skip.has(cal)) cal++; const wd = new Date(sc.start.getTime() + cal * WEEK_MS); dt = '<td>' + hebDate(wd) + ' <small class="muted">(' + fmtC(wd) + ')</small></td>'; cal++; }
-      h += '<tr' + (!sc.preview && w === sc.week ? ' class="now"' : '') + '><td>' + w + '</td>' + dt + '<td>' + TB.rangeName(a, b) + '</td><td>' + range(a, b).map(n => esc(title(n))).join(' · ') + '</td></tr>';
+      h += '<tr' + (!sc.preview && w === sc.week ? ' class="now"' : '') + '><td>' + w + '</td>' + dt + '<td>' + TB.rangeName(a, b) + '</td><td>' + range(a, b).map(n => esc(title(n))).join(' · ') + '</td><td><a class="btn soft m-go" href="#/meet/' + w + '">🖥️ מסך מפגש</a></td></tr>';
     }
     h += '</tbody></table></div></section>';
 
@@ -1117,7 +1340,9 @@
     const parts = location.hash.replace(/^#\/?/, '').split('/');
     const a = parts[0], b = parts[1];
     if (!(a === 'p' && +b === aCh)) aStop();
+    document.body.classList.remove('meeting');
     if (a === 'teacher') viewTeacher();
+    else if (a === 'meet') viewMeet(+b || 1);
     else if (!me) viewWelcome();
     else if (a === 'p' && +b >= 1 && +b <= N && String(+b) === b) viewChapter(+b);
     else if (a === 'timeline') viewTimeline();
