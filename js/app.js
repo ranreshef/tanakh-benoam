@@ -866,7 +866,7 @@
   /* מציירת מפה בתוך el. list – המקומות שמסומנים; all – האם להראות ברקע גם את שאר המקומות */
   function drawMap(el, list, o) {
     o = o || {};
-    const K = 0.848, G = GEO.win, W = Math.max(240, Math.round((el.clientWidth || 340) * (o.zoom || 1)));
+    const K = 0.848, G = GEO.win, W = o.w || Math.max(240, Math.round((el.clientWidth || 340) * (o.zoom || 1)));
     let b;
     if (o.jlm) b = JGEO.win.slice();
     else if (o.full || !list.length) b = [G[0], G[1], G[2], G[3]];
@@ -1491,6 +1491,11 @@
       '<p class="m-big">' + (nx.length ? 'באתר החוג נפתחים הפרקים של השבוע. מי שמסיימת פרק מקבלת מדבקה לאוסף.' : 'אפשר לחזור לכל פרק באתר, לשחק ולהשלים את אלבום המדבקות.') + '</p>' +
       '<p class="m-score-end">קבוצה א׳: <b id="mEndA"></b> · קבוצה ב׳: <b id="mEndB"></b></p>');
 
+    meetRun(S);
+  }
+
+  /* מריץ רשימת שקפים על מסך המפגש */
+  function meetRun(S, onShow) {
     let i = 0;
     app.innerHTML = '<div class="meet"><div class="m-top"><a class="m-x" href="#/teacher" aria-label="יציאה ממסך המפגש">✕ יציאה</a>' +
       '<div class="m-score"><button type="button" data-t="0">קבוצה א׳ <b></b></button><button type="button" data-t="1">קבוצה ב׳ <b></b></button></div>' +
@@ -1501,10 +1506,10 @@
     const score = () => { $$('.m-score button').forEach(bt => { bt.querySelector('b').textContent = meetScore[+bt.dataset.t]; }); const ea = $('#mEndA'); if (ea) { ea.textContent = meetScore[0]; $('#mEndB').textContent = meetScore[1]; } };
     function show(k) {
       i = Math.max(0, Math.min(S.length - 1, k));
-      sl.innerHTML = '<div class="m-in">' + S[i] + '</div>'; sl.scrollTop = 0;
+      sl.innerHTML = '<div class="m-in">' + S[i] + '</div>'; sl.scrollTop = 0; sl.classList.remove('show-x');
       $('#mPos').textContent = (i + 1) + ' / ' + S.length;
       $('#mPrev').disabled = i === 0; $('#mNext').disabled = i === S.length - 1;
-      score();
+      score(); if (onShow) onShow(sl);
     }
     $('#mPrev').onclick = () => show(i - 1);
     $('#mNext').onclick = () => show(i + 1);
@@ -1514,7 +1519,9 @@
       const o = e.target.closest('.m-opt');
       if (o) { const ok = o.dataset.ok === '1'; o.classList.add(ok ? 'ok' : 'no'); if (ok) { $$('.m-opt', sl).forEach(x => { x.disabled = true; }); party('⭐'); } return; }
       const r = e.target.closest('[data-reveal]');
-      if (r) { r.hidden = true; r.nextElementSibling.hidden = false; }
+      if (r) { r.hidden = true; r.nextElementSibling.hidden = false; return; }
+      const x = e.target.closest('[data-x]'); if (x) { const on = sl.classList.toggle('show-x'); x.textContent = on ? '💡 להסתיר את ההסבר' : '💡 הסבר בעברית פשוטה'; return; }
+      const c = e.target.closest('[data-camp]'); if (c) { c.classList.add('camp-' + c.dataset.camp); c.querySelector('em').hidden = false; }
     };
     if (meetKey) document.removeEventListener('keydown', meetKey);
     meetKey = e => {
@@ -1524,6 +1531,51 @@
     };
     document.addEventListener('keydown', meetKey);
     show(0);
+  }
+
+  /* מפגש הפתיחה: לפני שלמדו פרקים בבית. התוכן ב-TB.MEET_OPEN */
+  async function viewMeetOpen() {
+    teacherRestore();
+    if (!teacherIn) { location.hash = '#/teacher'; return; }
+    const O = TB.MEET_OPEN, sc = sched();
+    const fmtC = d => d.toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' });
+    document.body.classList.add('meeting');
+    document.title = 'מפגש פתיחה · תנ"ך בנועם';
+    app.innerHTML = '<section class="card center"><p class="lead">מכין את מסך המפגש…</p></section>';
+    const tx = await loadText(1).catch(() => null), x = await loadX(1);
+    if (location.hash.replace(/^#\/?/, '') !== 'meet/0') return;
+    const S = [], chs = range(1, Math.min(N, PER));
+    const chip = n => '<span class="m-chip"><i aria-hidden="true">' + emo(n) + '</i><b>' + chShort(n) + '</b><small>' + esc(title(n)) + '</small></span>';
+    const verses = (a, b) => '<div class="m-verses">' + range(a, b).map(v => (tx && tx[v - 1] ? '<p><span class="vn">' + TB.heb(v).replace(/['"]/g, '') + '</span>' + esc(tx[v - 1]) + '</p>' +
+      (x && x.e[v - 1] ? '<p class="m-xp">' + esc(x.e[v - 1]) + '</p>' : '') : '')).join('') + '</div>' + (x ? '<button type="button" class="btn soft" data-x>💡 הסבר בעברית פשוטה</button>' : '');
+    S.push('<p class="m-kick">תנ"ך בנועם · מפגש פתיחה</p><h1>' + esc(O.title) + '</h1><p class="m-big">' + esc(O.sub) + '</p>');
+    if (TB.IMG_N) S.push('<p class="m-kick">תמונה אחת</p><img class="m-img" src="' + TB.IMG_DIR + '1.jpg" alt=""><ol class="m-qs">' + O.img.map(t => '<li>' + esc(t) + '</li>').join('') + '</ol>');
+    S.push('<p class="m-kick">איפה אנחנו בתנ"ך?</p><ol class="m-bigtl">' + TB.BIG.map(b => '<li class="' + (b.era === 0 ? 'here' : b.past ? 'past' : '') + '"><b>' + esc(b.t) + '</b><small>' + esc(b.s) + '</small>' + (b.era === 0 ? '<em>אנחנו כאן</em>' : '') + '</li>').join('') + '</ol>' +
+      '<p class="m-tip">' + esc(O.know) + '</p>');
+    S.push('<p class="m-kick">הסיפור מתחיל · ' + chName(1) + '</p>' + O.bridge.map((t, i) => (i === O.bridge.length - 1 ? '<h2>' : '<p class="m-big">') + esc(t) + (i === O.bridge.length - 1 ? '</h2>' : '</p>')).join(''));
+    O.parts.forEach((p, i) => {
+      const kick = '<p class="m-kick">' + chShort(1) + ' · חלק ' + (i + 1) + ' מתוך ' + O.parts.length + (p.v ? ' · פסוקים ' + TB.heb(p.v[0]).replace(/['"]/g, '') + '–' + TB.heb(p.v[1]).replace(/['"]/g, '') : '') + '</p><h2>' + esc(p.t) + '</h2>';
+      S.push(kick + (p.tell ? '<ul class="m-tell">' + p.tell.map(t => '<li>' + esc(t) + '</li>').join('') + '</ul>' : '') + (p.v ? verses(p.v[0], p.v[1]) : ''));
+      if (p.shout) S.push('<p class="m-kick">כולן יחד</p><h1>📯 ' + esc(p.shout) + '</h1>');
+      if (p.q) S.push('<p class="m-kick">עוצרות לחשוב</p><h2 class="m-talk">' + esc(p.q) + '</h2>');
+    });
+    const mp = TB.MAP && O.map ? TB.MAP.places.filter(p => O.map.places.indexOf(p.n) >= 0) : [];
+    if (mp.length) S.push('<p class="m-kick">רגע של מפה · ירושלים מקרוב</p><h2>' + esc(O.map.t) + '</h2><div class="m-map" data-jmap></div><p class="m-big">' + esc(O.map.b) + '</p>');
+    S.push('<p class="m-kick">משחק</p><h2>🏃‍♀️ מי במחנה של מי?</h2><p class="m-tip">רצות לצד הנכון של החדר. אחר כך לוחצים על השם כדי לבדוק.</p><div class="m-camps">' +
+      O.camps.who.map(c => '<button type="button" class="m-camp" data-camp="' + c[2] + '"><b>' + esc(c[0]) + '</b><small>' + esc(c[1]) + '</small><em hidden>' + esc(c[2] === 'a' ? O.camps.a : O.camps.b) + '</em></button>').join('') + '</div>' +
+      '<p class="m-tip">' + esc(O.camps.end) + '</p>');
+    S.push('<p class="m-kick">ככה לומדות בבית</p><h2>פרק אחד, כעשר דקות</h2><div class="m-home">' + O.home.map(h => '<div><i aria-hidden="true">' + h[0] + '</i><b>' + esc(h[1]) + '</b></div>').join('') + '</div><p class="m-big">' + esc(O.code) + '</p>');
+    const qs = (TB.Q[1] || []).slice(0, 3);
+    qs.forEach((q, i) => S.push('<p class="m-kick">מנסות יחד · שאלה ' + (i + 1) + ' מתוך ' + qs.length + '</p><h2>' + esc(q[0]) + '</h2>' +
+      '<div class="m-opts">' + shuffle(q.slice(1)).map(o => '<button type="button" class="m-opt" data-ok="' + (o === q[1] ? 1 : 0) + '">' + esc(o) + '</button>').join('') + '</div>'));
+    S.push('<p class="m-kick">השבוע בבית · ' + TB.rangeName(chs[0], chs[chs.length - 1]) + '</p><div class="m-chips">' + chs.map(chip).join('') + '</div><ul class="m-tell">' +
+      O.teasers.map(t => '<li><b>' + chShort(t[0]) + ':</b> ' + esc(t[1]) + '</li>').join('') + '</ul>');
+    const nd = sc.preview ? null : new Date(sc.start.getTime() + WEEK_MS);
+    S.push('<p class="m-kick">שאלה לקחת הביתה</p><h2 class="m-talk">' + esc(O.ask) + '</h2>' + (nd ? '<p class="m-big">נפגשות שוב ב' + hebDate(nd) + ' (' + fmtC(nd) + ')</p>' : ''));
+    meetRun(S, sl => {
+      const el = sl.querySelector('[data-jmap]'); if (!el) return;
+      drawMap(el, mp, { jlm: 1, w: 380 }); const sv = el.querySelector('svg'); if (sv) { sv.style.width = '100%'; sv.style.height = 'auto'; }
+    });
   }
   let meetKey = null;
 
@@ -1589,6 +1641,7 @@
     h += '</section>';
 
     h += '<section class="card"><h2>לוח הפרקים של ' + TB.BOOK_LONG + ' – ' + PER + ' פרקים בשבוע</h2><div class="tbl"><table><thead><tr><th>שבוע</th>' + (sc.preview ? '' : '<th>מתחיל ב־</th>') + '<th>פרקים</th><th>נושאים</th><th>מפגש</th></tr></thead><tbody>';
+    if (TB.MEET_OPEN) h += '<tr><td>פתיחה</td>' + (sc.preview ? '' : '<td>' + hebDate(sc.start) + ' <small class="muted">(' + fmtC(sc.start) + ')</small></td>') + '<td>' + chName(1) + '</td><td>מפגש פתיחה: מכירות את הספר ואת האתר, ולומדות יחד את הפרק הראשון</td><td><a class="btn soft m-go" href="#/meet/0">🖥️ מסך פתיחה</a></td></tr>';
     let cal = 0;
     for (let w = 1; (w - 1) * PER < N; w++) {
       const a = (w - 1) * PER + 1, b = Math.min(N, w * PER);
@@ -1627,7 +1680,7 @@
     if (!(a === 'p' && +b === aCh)) aStop();
     document.body.classList.remove('meeting');
     if (a === 'teacher') viewTeacher();
-    else if (a === 'meet') viewMeet(+b || 1);
+    else if (a === 'meet') { if (b === '0' && TB.MEET_OPEN) viewMeetOpen(); else viewMeet(+b || 1); }
     else if (!me) viewWelcome();
     else if (a === 'p' && +b >= 1 && +b <= N && String(+b) === b) viewChapter(+b);
     else if (a === 'timeline') viewTimeline();
