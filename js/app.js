@@ -22,10 +22,16 @@
   const fmt = s => { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 
   /* ---------- שמירה במכשיר ---------- */
+  const NS = CFG.NS || '';   // גרסת בדיקה שומרת בנפרד, כדי לא לגעת במה ששמור באתר החי
   const mem = {};
+  const SS = {   // נשמר רק עד שסוגרים את הלשונית
+    get(k) { try { return sessionStorage.getItem(NS + k) || ''; } catch (e) { return ''; } },
+    set(k, v) { try { sessionStorage.setItem(NS + k, v); } catch (e) { /* לא נורא */ } },
+    del(k) { try { sessionStorage.removeItem(NS + k); } catch (e) { /* לא נורא */ } }
+  };
   const LS = {
-    get(k, d) { try { const v = localStorage.getItem(k); return v == null ? (k in mem ? mem[k] : d) : JSON.parse(v); } catch (e) { return k in mem ? mem[k] : d; } },
-    set(k, v) { mem[k] = v; try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* גלישה פרטית – נשמר בזיכרון בלבד */ } }
+    get(k, d) { k = NS + k; try { const v = localStorage.getItem(k); return v == null ? (k in mem ? mem[k] : d) : JSON.parse(v); } catch (e) { return k in mem ? mem[k] : d; } },
+    set(k, v) { k = NS + k; mem[k] = v; try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* גלישה פרטית – נשמר בזיכרון בלבד */ } }
   };
   /* ההתקדמות נשמרת לכל ספר בנפרד (books). פרופיל ישן, מלפני שהיו כמה ספרים, שייך לחומש בראשית.
      השדות done / stars / pos מצביעים תמיד על הספר הנוכחי. */
@@ -36,16 +42,22 @@
     if (!p.books) p.books = { gen: { done: p.done || {}, stars: p.stars || {}, pos: p.pos || {} } };
     if (!p.books[BK]) p.books[BK] = { done: {}, stars: {}, pos: {} };
     const b = p.books[BK];
-    p.done = b.done; p.stars = b.stars; p.pos = b.pos;
+    if (!b.st) b.st = {};   // אילו תחנות סומנו בכל פרק (נשמר במכשיר)
+    p.done = b.done; p.stars = b.stars; p.pos = b.pos; p.st = b.st;
     return p;
   }
   let profiles = LS.get('tb_profiles', {}) || {};
   Object.keys(profiles).forEach(k => norm(profiles[k]));
   if (normFix) LS.set('tb_profiles', profiles);
   let me = profiles[LS.get('tb_current', '')] || null;
+  /* מצב הדגמה (אורחת): נשמר רק בלשונית הזאת, לא נכנס לרשימת התלמידות ולא נשלח לענן */
+  try { const dv = SS.get('tb_demo'); if (dv) me = norm(JSON.parse(dv)); } catch (e) { /* לא נורא */ }
+  function startDemo() { me = norm({ code: 'הדגמה', name: 'אורחת', demo: 1, books: {}, wins: 0, joined: Date.now() }); save(); }
+  function endDemo() { aStop(); SS.del('tb_demo'); me = profiles[LS.get('tb_current', '')] || null; }
 
   function save() {
     if (!me) return;
+    if (me.demo) { SS.set('tb_demo', JSON.stringify(me)); return; }
     profiles[me.code] = me;
     LS.set('tb_profiles', profiles);
     LS.set('tb_current', me.code);
@@ -62,6 +74,7 @@
     report('join');
   }
   const doneCount = () => Object.keys(me.done).length;
+  const pracCount = () => Object.keys(me.stars).length;
   const starCount = () => Object.keys(me.stars).reduce((a, k) => a + (me.stars[k] || 0), 0);
 
   /* ---------- שמירה בענן (רק אם הוגדרו CLOUD_URL ו-CLOUD_KEY) ----------
@@ -159,6 +172,7 @@
 
   /* ---------- דיווח לגיליון של המורה (רק אם הוגדר) ---------- */
   function report(event, chapter, stars) {
+    if (me && me.demo) return;   // במצב הדגמה שום דבר לא נשלח
     if (CLOUD && me) { markDirty(me.code, event === 'join' || event === 'rename'); cloudSync(); return; }
     if (!CFG.SHEET_ENDPOINT || !me) return;
     const q = LS.get('tb_queue', []);
@@ -288,6 +302,15 @@
     if (me) { who.hidden = false; who.innerHTML = '<span>⭐ ' + starCount() + '</span><b>' + esc(me.name) + '</b>'; }
     else who.hidden = true;
     document.body.classList.toggle('guest', !me);
+    const demo = !!(me && me.demo), note = CFG.PREVIEW_NOTE || '';
+    let bar = $('#modeBar');
+    if (!bar && (demo || note)) { bar = document.createElement('div'); bar.id = 'modeBar'; document.body.insertBefore(bar, document.body.firstChild); }
+    if (bar) {
+      bar.hidden = !(demo || note);
+      bar.innerHTML = (note ? '<span>🧪 ' + esc(note) + '</span>' : '') +
+        (demo ? '<span>🎬 מצב הדגמה: אורחת. שום דבר לא נרשם ולא נשלח לענן.</span><button type="button" id="demoOut">יציאה מההדגמה</button>' : '');
+      const o = $('#demoOut'); if (o) o.onclick = () => { endDemo(); go('#/'); };
+    }
     document.title = (docTitle ? docTitle + ' · ' : '') + 'תנ"ך בנועם';
   }
 
@@ -299,6 +322,8 @@
   audio.preload = 'none';
   const RATES = [1, 1.25, 1.5, 0.75];
   let rateI = 0, aCh = 0, aKind = '', aWant = false, aSaved = 0, seeking = false, aFailed = false;
+  let aJumpTo = null,   // תחילת תחנה שביקשו לקפוץ אליה לפני שההקלטה נטענה
+      plSeen = true;    // הנגן נראה עכשיו על המסך
   let aBlob = null,     // כתובת העותק שירד (אם ירד)
       aCtrl = null,     // ההורדה שרצה כרגע
       aPct = 0,         // אחוז ההורדה; -1 = ההורדה נכשלה
@@ -318,6 +343,7 @@
     if (aCtrl) aCtrl.abort();
     aCtrl = null;
     if (aBlob) { URL.revokeObjectURL(aBlob); aBlob = null; }
+    aJumpTo = null;
     aCh = n; aKind = '929'; aWant = false; aFailed = false; aFull = false; aDead = false; aGoto = 0; aPct = 0; aSaved = 0;
     setPending(null);
     aResume = me && me.pos[n] > 5 ? me.pos[n] : 0;
@@ -396,6 +422,18 @@
     else audio.load();
   }
 
+  /* מתחילות להאזין מתחילת תחנה. הזמן בהקלטה מקורב. */
+  function aJump(t) {
+    if ((audio.error && !aDead) || aFailed) aLoad(aCh);
+    const d = audio.duration;
+    if (aKind === 'mamre') toast('בהקראה הזאת אי אפשר לקפוץ לתחנה. אפשר לגרור את הפס שבנגן.');
+    else if (isFinite(d) && d > 0) audio.currentTime = Math.min(Math.max(0, t), d - 1);
+    else { aJumpTo = t; aResume = 0; }
+    aWant = true; aFailed = false;
+    audio.play().catch(() => {});
+    aUI();
+  }
+
   function canSeek(t) {
     const s = audio.seekable;
     for (let i = 0; i < s.length; i++) if (t >= s.start(i) && t <= s.end(i)) return true;
@@ -437,6 +475,13 @@
     const wait = aPending != null || (aDead && aWant), w = $('#plWait');
     w.hidden = !wait;
     if (wait) w.textContent = 'עוד רגע, ההקראה נטענת…' + (aPct > 0 ? ' ' + aPct + '%' : '');
+    /* כפתור קטן וצף: עוצרים וממשיכים גם כשהנגן לא על המסך */
+    const f = $('#plFloat');
+    if (f) {
+      f.hidden = plSeen || !(on || aPos() > 0);
+      f.textContent = (on ? '❚❚ ' : '▶ ') + fmt(aPos());
+      f.setAttribute('aria-label', on ? 'השהיית ההקראה' : 'המשך ההקראה');
+    }
   }
   ['play', 'pause', 'durationchange', 'seeked'].forEach(ev => audio.addEventListener(ev, aUI));
   audio.addEventListener('loadedmetadata', () => {
@@ -445,8 +490,9 @@
       if (aGoto > 0 && aGoto < d - 1) audio.currentTime = aGoto;
       aGoto = 0;
     } else if (aNative()) {
-      if (aResume > 5 && aResume < d - 15) audio.currentTime = aResume;
-      aResume = 0;
+      if (aJumpTo != null) { if (aJumpTo < d - 1) audio.currentTime = aJumpTo; }
+      else if (aResume > 5 && aResume < d - 15) audio.currentTime = aResume;
+      aResume = 0; aJumpTo = null;
     }
     aUI();
   });
@@ -529,6 +575,92 @@
     }
     show();
   }
+  /* ---------- שלוש השאלות של הפרק: בקיאות, חזרה אל הפסוק, הבנה ----------
+     טעות ראשונה: רמז והפניה לפסוקים, ואפשר לנסות שוב. טעות שנייה: התשובה עם הסבר קצר.
+     כוכב מקבלים על תשובה נכונה בניסיון הראשון. זה תרגול, לא מבחן. */
+  const Q_KIND = { bk: '🔎 בקיאות', verse: '📖 חוזרות אל הפסוק', und: '💡 הבנה' };
+  const Q_KIND_T = { bk: 'בקיאות', verse: 'חזרה אל הפסוק', und: 'הבנה' };
+  const vnum = v => TB.heb(v).replace(/['"]/g, '');
+  const vref = (a, b) => (a === b ? 'פסוק ' + vnum(a) : 'פסוקים ' + vnum(a) + '–' + vnum(b));
+  function runStudyQuiz(box, n, getVs, onFinish) {
+    const S = (TB.STUDY || {})[n], base = TB.Q[n] || [];
+    if (!S || !S.q || S.q.length !== base.length) { runQuiz(box, qItems(n), onFinish); return; }
+    let i = 0, stars = 0;
+    const next = () => { i++; if (i < base.length) show(); else onFinish(stars, base.length); };
+    const nextBtn = () => '<button type="button" class="btn primary" id="qNext">' + (i < base.length - 1 ? 'לשאלה הבאה' : 'סיום') + '</button>';
+    const bindNext = () => { const b = $('#qNext', box); b.onclick = next; b.focus(); };
+    const versesHtml = (a, b) => {
+      const vs = getVs();
+      return vs ? '<div class="q-verses">' + range(a, b).map(v => '<p><span class="vn">' + vnum(v) + '</span>' + esc(vs[v - 1] || '') + '</p>').join('') + '</div>' : '';
+    };
+    function show() {
+      const it = base[i], X = S.q[i], a = X.v[0], b = X.v[1];
+      const stn = S.st.findIndex(t => a >= t[0] && a <= t[1]);
+      let wrong = 0;
+      const opts = shuffle(it.slice(1).map((t, k) => ({ t, ok: k === 0 })));
+      box.innerHTML =
+        '<div class="q-step">שאלה ' + (i + 1) + ' מתוך ' + base.length + '</div>' +
+        '<div class="q-tag k-' + X.t + '">' + Q_KIND[X.t] + '</div>' +
+        '<h3 class="q-text">' + esc(it[0]) + '</h3>' +
+        '<div class="q-opts" id="qMain">' + opts.map((o, k) => '<button type="button" class="q-opt" data-k="' + k + '">' + esc(o.t) + '</button>').join('') + '</div>' +
+        '<div class="q-fb" aria-live="polite"></div>';
+      const fb = $('.q-fb', box), main = $$('#qMain .q-opt', box);
+      const lock = () => main.forEach(x => { x.disabled = true; if (opts[+x.dataset.k].ok) x.classList.add('ok'); });
+      /* אחרי התשובה: הסבר קצר. בשאלת "חוזרות אל הפסוק" גם מוצאות את הפסוק עצמו. */
+      function after(msg) {
+        lock();
+        if (X.t === 'verse' && X.d && getVs()) { fb.innerHTML = msg + '<p class="q-x">' + esc(X.x) + '</p>'; findVerse(); }
+        else { fb.innerHTML = msg + '<p class="q-x">' + esc(X.x) + ' <span class="q-ref">(' + vref(a, b) + ')</span></p>' + nextBtn(); bindNext(); }
+      }
+      function findVerse() {
+        const vs = getVs();
+        const cut = t => { const w = String(t).split(' '); return w.slice(0, 7).join(' ') + (w.length > 7 ? '…' : ''); };
+        const vo = [a].concat(X.d).sort((p, q) => p - q);
+        let miss = 0;
+        const wrap = document.createElement('div');
+        wrap.className = 'q-find';
+        wrap.innerHTML = '<h4>ובאיזה פסוק זה כתוב?</h4><div class="q-opts">' +
+          vo.map(v => '<button type="button" class="q-opt q-v" data-v="' + v + '"><b>פסוק ' + vnum(v) + '</b><span>' + esc(cut(vs[v - 1] || '')) + '</span></button>').join('') +
+          '</div><div class="q-fb2" aria-live="polite"></div>';
+        fb.appendChild(wrap);
+        const fb2 = $('.q-fb2', wrap), vb = $$('.q-v', wrap);
+        const done = good => {
+          vb.forEach(x => { x.disabled = true; if (+x.dataset.v === a) x.classList.add('ok'); });
+          fb2.innerHTML = '<span class="' + (good ? 'good' : 'try') + '">' + (good ? 'מצאת את הפסוק! 📖' : 'זה כתוב ב' + vref(a, b) + ':') + '</span>' + versesHtml(a, b) + nextBtn();
+          bindNext();
+        };
+        vb.forEach(x => {
+          x.onclick = () => {
+            if (+x.dataset.v === a) { done(true); return; }
+            miss++; x.classList.add('no'); x.disabled = true;
+            if (miss >= 2) done(false);
+            else fb2.innerHTML = '<span class="try">לא שם. קראי שוב את תחילת הפסוקים ונסי פעם נוספת 🙂</span>';
+          };
+        });
+      }
+      main.forEach(btn => {
+        btn.onclick = () => {
+          const o = opts[+btn.dataset.k];
+          if (o.ok) {
+            if (!wrong) stars++;
+            after('<span class="good">' + (wrong ? 'יפה, מצאת! 👍' : 'נכון מאוד! ⭐') + '</span>');
+          } else if (!wrong) {
+            wrong = 1; btn.classList.add('no'); btn.disabled = true;
+            const where = X.t === 'verse' && stn >= 0 ? 'תחנה ' + (stn + 1) + ' (' + vref(S.st[stn][0], S.st[stn][1]) + ')' : vref(a, b);
+            fb.innerHTML = '<div class="q-hint"><p><b>💡 רמז:</b> ' + esc(X.h) + '</p><p><b>📖 איפה לחפש:</b> ' + where +
+              (X.t === 'verse' ? '' : ' <button type="button" class="btn link" id="qShow">להציג את ' + (a === b ? 'הפסוק' : 'הפסוקים') + '</button>') + '</p>' +
+              '<div id="qVs"></div><p class="try">נסי שוב 🙂</p></div>';
+            const sb = $('#qShow', box);
+            if (sb) sb.onclick = () => { $('#qVs', box).innerHTML = versesHtml(a, b) || '<p class="muted">הפסוקים עוד נטענים. נסי שוב בעוד רגע.</p>'; if (getVs()) sb.hidden = true; };
+          } else {
+            btn.classList.add('no');
+            after('<span class="try">התשובה הנכונה: <b>' + esc(it[1]) + '</b></span>');
+          }
+        };
+      });
+    }
+    show();
+  }
   const starRow = (s, total) => '<span class="stars" aria-label="' + s + ' כוכבים מתוך ' + total + '">' + '⭐'.repeat(s) + '<i>' + '☆'.repeat(total - s) + '</i></span>';
   const qItems = n => (TB.Q[n] || []).map(a => ({ q: a[0], opts: a.slice(1) }));
 
@@ -540,7 +672,8 @@
       '<span class="t-num">' + chShort(n) + '</span>' +
       '<span class="t-title">' + esc(title(n)) + '</span>';
     if (!open) return '<div class="tile locked">' + inner + '<span class="t-when">ייפתח בשבוע ' + weekOf(n) + '</span></div>';
-    return '<a class="tile' + (done ? ' done' : '') + '" href="#/p/' + n + '">' + inner + (done ? '<span class="t-badge" aria-label="הושלם">✓</span>' : '') + '</a>';
+    return '<a class="tile' + (done ? ' done' : '') + '" href="#/p/' + n + '">' + inner + (done ? '<span class="t-badge" aria-label="קראתי את כל הפרק">✓</span>' : '') +
+      (me.stars[n] != null ? '<span class="t-prac" aria-label="עניתי על השאלות">✨</span>' : '') + '</a>';
   }
 
   /* ================= עמודים ================= */
@@ -567,7 +700,7 @@
       }
       if (list.length) h += '<button type="button" class="btn link" id="backPick">חזרה לרשימה</button>';
     }
-    h += '</section>';
+    h += '<p class="tiny"><a class="btn link" href="#/demo">רק מציצות? כניסה כאורחת (מצב הדגמה, בלי להירשם)</a></p></section>';
     app.innerHTML = h;
 
     $$('[data-pick]').forEach(b => { b.onclick = () => { me = profiles[b.dataset.pick]; save(); go('#/'); }; });
@@ -604,7 +737,7 @@
       '<p>' + (dc === 0 ? esc(TB.TXT.start) : dc >= N ? 'סיימת את כל ' + TB.BOOK_LONG + ' – אלופה!' : (dc === 1 ? 'כבר פרק אחד באוסף שלך. ממשיכות!' : 'כבר ' + dc + ' פרקים באוסף שלך. ממשיכות!')) + '</p></div>' +
       '<div class="ring" style="--p:' + pct + '" role="img" aria-label="' + dc + ' פרקים מתוך ' + N + '"><b>' + dc + '</b><span>מתוך ' + N + '</span></div></section>';
 
-    if (SYNC && !me.seenCode) h += '<section class="card code-tip"><p>🔑 הקוד האישי שלך: <b>' + esc(me.code) + '</b></p>' +
+    if (SYNC && !me.demo && !me.seenCode) h += '<section class="card code-tip"><p>🔑 הקוד האישי שלך: <b>' + esc(me.code) + '</b></p>' +
       '<p class="muted">כדאי לרשום אותו. איתו אפשר להמשיך מכל טלפון או מחשב.</p>' +
       '<button type="button" class="btn soft" id="okCode">רשמתי 👍</button></section>';
     if (nx) h += '<a class="btn primary big cont" href="#/p/' + nx + '"><span aria-hidden="true">▶</span> ' + (dc ? 'ממשיכות' : 'מתחילות') + ': ' + chShort(nx) + ' – ' + esc(title(nx)) + '</a>';
@@ -619,7 +752,8 @@
     }
     if (wShow) h += '<section class="block"><h2>' + wHead + '</h2><div class="grid week">' + range(wFrom, wTo).map(tile).join('') + '</div></section>';
 
-    h += '<section class="block"><h2>מפת המסע – ' + TB.BOOK_LONG + '</h2>';
+    h += '<section class="block"><h2>מפת המסע – ' + TB.BOOK_LONG + '</h2>' +
+      '<p class="tiny t-legend"><span class="lg-r">✓</span> קראתי או האזנתי לכל הפרק <span class="lg-p">✨</span> עניתי על השאלות</p>';
     TB.ERAS.forEach(er => {
       const d = range(er.from, er.to).filter(n => me.done[n]).length;
       h += '<div class="era" style="--era:' + er.color + '"><h3><span aria-hidden="true">' + er.icon + '</span> ' + er.long +
@@ -665,6 +799,13 @@
       return (hCache[n] = j && Array.isArray(j.items) && j.items.length ? j.items : null);
     } catch (e) { return null; }
   }
+  /* הסבר לפסוק: "ביאור" בעברית פשוטה. אחרי הסימן § באה תוספת: פירוש של מפרש (ששמו כתוב) או הערה. */
+  const SRC_RE = /רש״י|רד״ק|רלב״ג|מצוד|תרגום|חז״ל|חז"ל|מפרשים|חוקרים|בגמרא|מדרש/;
+  function xpHtml(t, cls) {
+    const parts = String(t).split('§').map(x => x.trim()).filter(Boolean);
+    return parts.map((x, i) => '<p class="' + cls + (i ? ' xs' : '') + '"><span class="lb' + (i ? ' src' : '') + '">' + (i ? (SRC_RE.test(x) ? 'לפי המפרשים' : 'תוספת ביאור') : 'ביאור') + '</span>' + esc(x) +
+      (!i && parts.length === 1 && SRC_RE.test(x) ? ' <span class="lb src in">כולל פירוש</span>' : '') + '</p>').join('');
+  }
   const H_KIND = { know: 'הידעת?', place: 'איפה זה היום?', find: 'מן הממצאים', word: 'ביטוי מהפרק', talk: 'לדבר על זה' };
   function enrichHtml(items) {
     return items.map((x, i) => '<details class="en-item k-' + esc(x.k) + '"' + (i === 0 ? ' open' : '') + '><summary><span class="en-i" aria-hidden="true">' + esc(x.i || '💡') + '</span>' +
@@ -705,6 +846,7 @@
         '<div class="ch-emo" aria-hidden="true">' + emo(n) + '</div>' +
         '<div><p class="ch-sub">' + chName(n) + ' · ' + era.long + '</p><h1>' + esc(title(n)) + '</h1></div>' +
       '</section>' +
+      '<section class="card prep" id="prep" hidden></section>' +
       (TB.IMG_N && n <= TB.IMG_N ? '<img class="ch-img" src="' + TB.IMG_DIR + n + '.jpg" alt="" width="1200" height="800" onerror="this.remove()">' : '') +
       '<button type="button" class="map-jump" id="mapJump" hidden></button>' +
       '<section class="card player" aria-label="נגן ההקראה">' +
@@ -719,19 +861,22 @@
           '<button type="button" id="plFwd" aria-label="15 שניות קדימה">15 ↻</button></div>' +
         '<p class="pl-wait" id="plWait" hidden></p>' +
         '<p class="pl-credit" id="plSrc"></p>' +
-        '<p class="pl-msg" id="plMsg" hidden>לא הצלחנו לטעון את ההקראה כרגע. בדקי את החיבור לאינטרנט ונסי שוב – ובינתיים אפשר לקרוא את הפרק כאן למטה.</p>' +
+        (TB.page929 ? '<p class="pl-credit"><a href="' + TB.page929(n) + '" target="_blank" rel="noopener">לעמוד הפרק באתר 929 ↗</a></p>' : '') +
+        '<p class="pl-msg" id="plMsg" hidden>לא הצלחנו לטעון את ההקראה כרגע. בדקי את החיבור לאינטרנט ונסי שוב – ובינתיים אפשר לקרוא את הפרק כאן למטה. הקריאה נחשבת בדיוק כמו ההאזנה.</p>' +
       '</section>' +
+      '<button type="button" class="pl-float" id="plFloat" hidden></button>' +
       '<section class="card text">' +
         '<div class="text-head"><h2>📜 קוראות את הפרק</h2><div class="fsz"><button type="button" id="fMinus" aria-label="הקטנת הכתב">א−</button><button type="button" id="fPlus" aria-label="הגדלת הכתב">א+</button></div></div>' +
         '<label class="xtog" id="xTog" hidden><input type="checkbox" id="xChk"><span class="sw" aria-hidden="true"></span><span>💡 הסבר בעברית פשוטה מתחת לכל פסוק</span></label>' +
+        '<p class="tiny legend" id="xLegend" hidden>הכתב הגדול והמנוקד הוא <b>לשון הפסוק</b>. מתחתיו <span class="lb">ביאור</span> בעברית פשוטה. <span class="lb src">לפי המפרשים</span> מסמן פירוש של מפרש, והשם שלו כתוב שם.</p>' +
         '<div class="psukim" id="psukim"><p class="muted">הפרק נטען…</p></div>' +
       '</section>' +
-      '<section class="card enrich" id="enrich" hidden><h2>🔎 העשרה</h2>' +
-        '<p class="muted">דברים קטנים ומעניינים מסביב לפרק. לחצי על כל אחד כדי לפתוח.</p><div id="enrichList"></div></section>' +
-      '<section class="card mapc" id="chMap" hidden></section>' +
-      '<section class="card quiz"><h2>✨ שלוש שאלות על הפרק</h2>' +
-        '<p class="muted">רק בשביל הכיף – אפשר לנסות כמה פעמים שרוצים.</p><div id="quiz"></div></section>' +
       '<section class="finish" id="finish"></section>' +
+      '<section class="card quiz" id="quizCard"><h2>✨ שלוש שאלות קצרות</h2>' +
+        '<p class="muted">תרגול, לא מבחן. טעית? מקבלים רמז ומנסים שוב. השאלות לא מסמנות שקראת את הפרק.</p><div id="quiz"></div></section>' +
+      '<section class="card enrich" id="enrich" hidden><h2>🔎 העשרה <span class="opt">רשות</span></h2>' +
+        '<p class="muted">להעמקה, למי שרוצה. זה לא חלק מהמשימה השבועית. כשמובא מקור (חז"ל, מפרש או ממצא), הוא כתוב בתוך הקטע.</p><div id="enrichList"></div></section>' +
+      '<section class="card mapc" id="chMap" hidden></section>' +
       '<nav class="pn" aria-label="מעבר בין פרקים">' +
         (n > 1 ? '<a class="btn soft" href="#/p/' + (n - 1) + '">→ ' + chShort(n - 1) + '</a>' : '<span></span>') +
         (n < N && isOpen(n + 1) ? '<a class="btn soft" href="#/p/' + (n + 1) + '">' + chShort(n + 1) + ' ←</a>' : '<span></span>') +
@@ -744,9 +889,59 @@
     /* נגן */
     if (aCh !== n) { aStop(); aLoad(n); }
     bindPlayer();
+    plSeen = true;
+    if (plIO) plIO.disconnect();
+    plIO = null;
+    if (window.IntersectionObserver) {
+      plIO = new IntersectionObserver(en => { plSeen = en[en.length - 1].isIntersecting; aUI(); });
+      plIO.observe($('.player'));
+    }
+    $('#plFloat').onclick = () => $('#plPlay').click();
+
+    /* הכנה ושלוש תחנות: כל הפרק לפי הסדר. סימון תחנה נשמר במכשיר, וכך ממשיכים פרק ארוך בפעם אחרת. */
+    const SD = (TB.STUDY || {})[n] || null;
+    const ps = $('#psukim'), prepBox = $('#prep'), fin = $('#finish'), qb = $('#quiz');
+    let vsAll = null, drawText = null;
+    const ticks = () => { const t = me.st[n]; return me.done[n] ? [1, 1, 1] : Array.isArray(t) ? t : [0, 0, 0]; };   // פרק שסומן במכשיר אחר: כל התחנות מסומנות
+    const toStation = k => { const el = $('#stn' + (k + 1)) || ps; el.scrollIntoView({ behavior: Math.abs(el.getBoundingClientRect().top) > 3000 ? 'auto' : 'smooth', block: 'start' }); };   // קפיצה רחוקה – בלי גלילה איטית
+    function drawPrep() {
+      if (!SD) return;
+      const t = ticks(), got = t.filter(Boolean).length, s = me.stars[n], nxt = t.findIndex(v => !v), pos = me.pos[n] || 0;
+      prepBox.hidden = false;
+      prepBox.innerHTML =
+        '<h2>🧭 לפני שמתחילות</h2><ul class="prep-l">' + SD.prep.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' +
+        '<div class="pills"><span class="pill' + (me.done[n] ? ' on' : '') + '"><small>📖 קריאה והאזנה</small>' + (me.done[n] ? '✓ קראתי או האזנתי לכל הפרק' : got ? 'בדרך: ' + got + ' מתוך 3 תחנות' : 'עוד לא סיימתי') + '</span>' +
+        '<span class="pill' + (s != null ? ' on p' : '') + '"><small>✨ תרגול</small>' + (s != null ? 'עניתי על השאלות ' + '⭐'.repeat(s) : 'עוד לא עניתי על השאלות') + '</span></div>' +
+        '<h3>המשימה: לקרוא או להאזין לכל הפרק. שלוש תחנות, לפי הסדר:</h3>' +
+        '<ol class="stns">' + SD.st.map((x, k) => '<li class="stn' + (t[k] ? ' done' : '') + '"><div class="stn-t"><b>' + (t[k] ? '✓ ' : '') + 'תחנה ' + (k + 1) + '</b><span>' + vref(x[0], x[1]) + '</span></div><p>' + esc(x[2]) + '</p>' +
+          '<div class="stn-b"><button type="button" class="btn soft" data-st-play="' + k + '">🎧 להאזין מכאן</button><button type="button" class="btn soft" data-st-read="' + k + '">📜 לקרוא מכאן</button></div></li>').join('') + '</ol>' +
+        '<p class="tiny">' + (SD.st[2][1] >= 40 ? '⏸ פרק ארוך: אפשר ללמוד אותו בשתי פעמים. עוצרים בסוף תחנה, מסמנים אותה, והמקום נשמר במכשיר הזה. ' : 'בסוף כל תחנה מסמנים אותה, והמקום נשמר במכשיר הזה. ') + 'תחילת התחנה בהקלטה מקורבת.</p>' +
+        '<div class="row">' + (!me.done[n] && nxt > 0 ? '<button type="button" class="btn primary" id="resumeBtn">▶ ממשיכות מתחנה ' + (nxt + 1) + '</button>' : '') +
+        (!me.done[n] && pos > 5 ? '<button type="button" class="btn soft" id="resumeA">🎧 ממשיכות להאזין מ־' + fmt(pos) + '</button>' : '') +
+        '<button type="button" class="btn soft" id="toQuiz">✨ לשאלות</button></div>';
+      $$('[data-st-play]', prepBox).forEach(b => { b.onclick = () => { const k = +b.dataset.stPlay; aJump(SD.st[k][3]); toStation(k); }; });
+      $$('[data-st-read]', prepBox).forEach(b => { b.onclick = () => toStation(+b.dataset.stRead); });
+      const rb = $('#resumeBtn'); if (rb) rb.onclick = () => toStation(nxt);
+      const ra = $('#resumeA'); if (ra) ra.onclick = () => { if (!aOn()) $('#plPlay').click(); $('.player').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+      $('#toQuiz').onclick = () => $('#quizCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    function markRead() {
+      me.st[n] = [1, 1, 1];
+      me.done[n] = Date.now(); save();
+      report('done', n, me.stars[n]);
+      party(emo(n));
+      drawPrep(); if (drawText) drawText();
+      finishUI(true);
+    }
+    function tickStation(k) {
+      const t = ticks().slice(); t[k] = 1; me.st[n] = t; save();
+      if (t.every(Boolean)) { if (!me.done[n]) markRead(); return; }
+      toast(k === 2 ? 'סימנת את תחנה 3. כדי לסיים את הפרק צריך לסמן גם את התחנות שלפניה.' : 'תחנה ' + (k + 1) + ' הושלמה ✓ המקום נשמר');
+      drawPrep(); if (drawText) drawText();
+    }
+    drawPrep();
 
     /* טקסט */
-    const ps = $('#psukim');
     let fs = LS.get('tb_font', 22);
     const setFs = v => { fs = Math.max(17, Math.min(34, v)); ps.style.fontSize = fs + 'px'; LS.set('tb_font', fs); };
     setFs(fs);
@@ -758,22 +953,33 @@
       const sec = {};
       if (x && Array.isArray(x.s)) x.s.forEach(a => { sec[a[0]] = a[1]; });
       let showX = LS.get('tb_expl', true) !== false;
+      const stOk = SD && SD.st[2][1] === vs.length;   // התחנות מכסות בדיוק את כל הפרק
+      vsAll = vs;
       function draw() {
+        const t = ticks();
         let h = '';
         vs.forEach((v, i) => {
+          const k = stOk ? SD.st.findIndex(a => a[0] === i + 1) : -1;
+          if (k >= 0) h += '<div class="stn-mark' + (t[k] ? ' done' : '') + '" id="stn' + (k + 1) + '"><b>' + (t[k] ? '✓ ' : '') + 'תחנה ' + (k + 1) + '</b><span>' + vref(SD.st[k][0], SD.st[k][1]) + '</span></div>';
           if (sec[i + 1]) h += '<h3 class="sec">' + esc(sec[i + 1]) + '</h3>';
-          h += '<p><span class="vn">' + TB.heb(i + 1).replace(/['"]/g, '') + '</span>' + esc(v) + '</p>';
-          if (ex && showX && ex[i]) h += '<p class="xp">' + esc(ex[i]) + '</p>';
+          h += '<p><span class="vn">' + vnum(i + 1) + '</span>' + esc(v) + '</p>';
+          if (ex && showX && ex[i]) h += xpHtml(ex[i], 'xp');
+          const e = stOk ? SD.st.findIndex(a => a[1] === i + 1) : -1;
+          if (e >= 0) h += '<div class="stn-end">' + (t[e] ? '<span class="stn-ok">✓ תחנה ' + (e + 1) + ' הושלמה</span>' : '<button type="button" class="btn soft" data-st-done="' + e + '">✓ סיימתי את תחנה ' + (e + 1) + '</button>') +
+            (e < 2 && !t[e] ? '<small>אפשר לעצור כאן ולהמשיך בפעם אחרת.</small>' : '') + '</div>';
         });
         if (ex && showX && TB.TXT.xCredit) h += '<p class="x-credit">' + esc(TB.TXT.xCredit) + '</p>';
         ps.innerHTML = h;
         ps.classList.toggle('with-x', !!(ex && showX));
+        $('#xLegend').hidden = !(ex && showX);
+        $$('[data-st-done]', ps).forEach(b => { b.onclick = () => tickStation(+b.dataset.stDone); });
       }
       if (ex) {
         const tog = $('#xTog'), chk = $('#xChk');
         tog.hidden = false; chk.checked = showX;
         chk.onchange = () => { showX = chk.checked; LS.set('tb_expl', showX); draw(); };
       }
+      drawText = draw;
       draw();
     }).catch(() => { ps.innerHTML = '<p class="muted">לא הצלחנו לטעון את הפסוקים. נסי לרענן את העמוד.</p>'; });
 
@@ -787,14 +993,15 @@
       box.hidden = false;
     });
 
-    /* שאלות */
-    const qb = $('#quiz');
+    /* שאלות: תרגול, בנפרד מסימון הקריאה */
+    const startQuiz = () => runStudyQuiz(qb, n, () => vsAll, quizEnd);
     function quizIntro() {
       const s = me.stars[n];
-      if (s == null) { runQuiz(qb, qItems(n), quizEnd); return; }
-      qb.innerHTML = '<div class="q-done">' + starRow(s, 3) + '<p>' + (s === 3 ? 'שלושה כוכבים – מושלם!' : 'יש לך ' + s + ' כוכבים בפרק הזה.') + '</p>' +
-        '<button type="button" class="btn soft" id="qAgain">' + (s === 3 ? 'לשחק שוב' : 'לנסות להוסיף כוכבים') + '</button></div>';
-      $('#qAgain').onclick = () => runQuiz(qb, qItems(n), quizEnd);
+      if (s == null) { startQuiz(); return; }
+      qb.innerHTML = '<div class="q-done">' + starRow(s, 3) + '<p>' + (s === 3 ? 'ענית נכון על שלוש השאלות בניסיון הראשון!' : 'ענית על השאלות: ' + s + ' מתוך 3 בניסיון הראשון.') + '</p>' +
+        (me.done[n] ? '' : '<p class="tiny">שימי לב: השאלות לא מסמנות שקראת את הפרק. את זה מסמנים בסוף הקריאה.</p>') +
+        '<button type="button" class="btn soft" id="qAgain">לתרגל שוב</button></div>';
+      $('#qAgain').onclick = startQuiz;
     }
     function quizEnd(s) {
       const best = Math.max(me.stars[n] || 0, s);
@@ -803,33 +1010,31 @@
       if (improved) report('stars', n, best);
       if (s === 3) party('⭐');
       chrome('home', chName(n) + ' – ' + title(n));
+      drawPrep(); finishUI(false);
       quizIntro();
     }
     quizIntro();
 
-    /* סיום הפרק */
-    const fin = $('#finish');
+    /* סיום הקריאה או ההאזנה (המדבקה). לא תלוי בשאלות. */
     function finishUI(fresh) {
       if (me.done[n]) {
         const nx = n < N && isOpen(n + 1) ? n + 1 : 0;
         fin.innerHTML = '<div class="sticker-card' + (fresh ? ' fresh' : '') + '"><div class="sticker" aria-hidden="true">' + emo(n) + '</div>' +
-          '<div><b>' + (fresh ? 'כל הכבוד! מדבקה חדשה נוספה לאוסף שלך' : 'הפרק הזה כבר באוסף שלך ✓') + '</b>' +
+          '<div><b>' + (fresh ? 'כל הכבוד! קראת את כל הפרק, ומדבקה חדשה נוספה לאוסף שלך' : 'קראת את כל הפרק ✓ המדבקה באוסף שלך') + '</b>' +
           '<div class="st-name">המדבקה של ' + chName(n) + ': ' + esc(title(n)) + '</div>' +
-          '<div class="row">' + (nx ? '<a class="btn primary" href="#/p/' + nx + '">לפרק הבא ←</a>' : '') +
+          '<div class="row">' + (me.stars[n] == null ? '<button type="button" class="btn primary" id="finQ">ועכשיו לשאלות ✨</button>' : '') +
+          (nx ? '<a class="btn ' + (me.stars[n] == null ? 'soft' : 'primary') + '" href="#/p/' + nx + '">לפרק הבא ←</a>' : '') +
           '<a class="btn soft" href="#/me">לאוסף שלי</a></div></div></div>';
+        const fq = $('#finQ'); if (fq) fq.onclick = () => $('#quizCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
       } else {
-        fin.innerHTML = '<button type="button" class="btn primary big" id="doneBtn">סיימתי את הפרק ✓</button>' +
-          '<p class="tiny">האזנת או קראת את הפרק? לחצי כאן וקבלי מדבקה לאוסף.</p>';
-        $('#doneBtn').onclick = () => {
-          me.done[n] = Date.now(); save();
-          report('done', n, me.stars[n]);
-          party(emo(n));
-          finishUI(true);
-        };
+        fin.innerHTML = '<button type="button" class="btn primary big" id="doneBtn">קראתי או האזנתי לכל הפרק ✓</button>' +
+          '<p class="tiny">קראת או האזנת לכל הפסוקים, מהראשון עד האחרון? לחצי כאן וקבלי מדבקה לאוסף. את השאלות עונים בנפרד.</p>';
+        $('#doneBtn').onclick = markRead;
       }
     }
     finishUI(false);
   }
+  let plIO = null;
 
   /* ----- ציר הזמן ----- */
   /* ---------- מפה: ארץ ישראל וסביבתה בימי המלכים ---------- */
@@ -968,7 +1173,7 @@
   }
   function placeInfo(p, far) {
     const open = n => (isOpen(n) ? '<a class="w-ch" href="#/p/' + n + '">' + TB.chShort(n) + '</a>' : '<span class="w-ch off">' + TB.chShort(n) + '</span>');
-    return '<b>' + (far ? ARROW[p.dir] + ' ' : '📍 ') + esc(p.n) + '</b>' + (far ? '<span class="pl-q">מחוץ למפה</span>' : p.q ? '<span class="pl-q">מקום משוער</span>' : '') +
+    return '<b>' + (far ? ARROW[p.dir] + ' ' : '📍 ') + esc(p.n) + '</b>' + (far ? '<span class="pl-q">מחוץ למפה</span>' : p.q ? '<span class="pl-q">זיהוי גיאוגרפי משוער</span>' : '') +
       '<p>' + esc(p.d) + '</p>' + (p.t ? '<p class="pl-t">היום: ' + esc(p.t) + '</p>' : '') + '<div class="pl-ch">' + p.ch.slice(0, 10).map(open).join('') + (p.ch.length > 10 ? '<span class="muted">ועוד</span>' : '') + '</div>';
   }
   /* מחברת מפה לרשימת שמות ולתיבת מידע */
@@ -1006,7 +1211,7 @@
     const JNOTE = '<p class="tiny">ירושלים של אז הייתה קטנה: עיר דוד, גבעה צרה מעל נחל קדרון, ומצפון לה הר הבית. הקו המקווקו מראה לאן העיר גדלה אחר כך.</p>';
     const onlyJ = inner.length && !outer.length, both = inner.length && outer.length;
     if (both) { list = list.filter(p => !inJlm(p)); if (!list.some(p => p.n === JLM)) { const j = TB.MAP.places.find(p => p.n === JLM); if (j) list.push(j); } }
-    sec.innerHTML = '<h2>🗺️ המקומות של הפרק</h2><p class="muted">לחצי על נקודה או על שם כדי לקרוא על המקום.</p>' +
+    sec.innerHTML = '<h2>🗺️ המקומות של הפרק <span class="opt">רשות</span></h2><p class="muted">לחצי על נקודה או על שם כדי לקרוא על המקום. נקודה חלולה: זיהוי גיאוגרפי משוער.</p>' +
       '<div class="map-main">' + (onlyJ ? '<h3 class="map-h">🔍 ירושלים מקרוב</h3>' : '') + MAP_SHELL(false) + (onlyJ ? JNOTE : '') + '</div>' +
       (both ? '<div class="map-jl"><h3 class="map-h">🔍 ובתוך ירושלים, מקרוב</h3>' + MAP_SHELL(false) + JNOTE + '</div>' : '');
     sec.hidden = false;
@@ -1024,7 +1229,7 @@
     chrome('timeline', 'מפה');
     app.innerHTML = '<h1 class="page-h">המפה של ' + TB.BOOK_LONG + '</h1>' + tlSwitch('map') +
       '<section class="card" id="bigMap"><p class="muted">כל המקומות שבספר. לחצי על נקודה או על שם, והשתמשי ב־＋ כדי להתקרב.</p>' + MAP_SHELL(true) +
-      '<p class="tiny">המקומות מסומנים לפי הזיהוי המקובל. נקודה חלולה היא מקום משוער, וכוכב הוא עיר בירה. התבליט צויר מנתוני גובה פתוחים (Terrain Tiles).</p></section>';
+      '<p class="tiny">המקומות מסומנים לפי הזיהוי המקובל. נקודה חלולה היא זיהוי גיאוגרפי משוער (לא יודעים בוודאות איפה היה המקום), וכוכב הוא עיר בירה. התבליט צויר מנתוני גובה פתוחים (Terrain Tiles).</p></section>';
     const box = $('#bigMap'), list = TB.MAP.places.filter(p => !inJlm(p));
     mapWidget(box, list, TB.MAP.far, { full: true, all: true });
   }
@@ -1380,14 +1585,16 @@
     const dc = doneCount();
     let h = '<h1 class="page-h">האוסף שלי</h1>' +
       '<section class="card me-card"><div class="me-name"><span>' + esc(me.name) + '</span><button type="button" class="btn link" id="editName">שינוי שם</button></div>' +
-      '<div class="stats"><div><b>' + dc + '</b><span>פרקים</span></div><div><b>' + starCount() + '</b><span>כוכבים</span></div><div><b>' + (me.wins || 0) + '</b><span>ניצחונות</span></div></div>' +
-      '<div class="code-box"><span>הקוד האישי שלי</span><b>' + esc(me.code) + '</b><small>' +
-      (SYNC ? 'כדאי לרשום את הקוד – איתו אפשר להמשיך גם ממכשיר אחר.' : 'זה הקוד שלך בחוג.') + '</small></div></section>' +
-      '<section class="card"><h2>אלבום המדבקות <small>' + dc + ' מתוך ' + N + '</small></h2><div class="album">';
+      '<div class="stats s4"><div><b>' + dc + '</b><span>פרקים שקראתי</span></div><div><b>' + pracCount() + '</b><span>פרקים שתרגלתי</span></div><div><b>' + starCount() + '</b><span>כוכבים</span></div><div><b>' + (me.wins || 0) + '</b><span>ניצחונות</span></div></div>' +
+      (me.demo ? '<div class="code-box"><span>מצב הדגמה</span><small>אורחת: אין קוד אישי, ושום דבר לא נשמר אחרי שסוגרים את הלשונית.</small></div></section>'
+        : '<div class="code-box"><span>הקוד האישי שלי</span><b>' + esc(me.code) + '</b><small>' +
+      (SYNC ? 'כדאי לרשום את הקוד – איתו אפשר להמשיך גם ממכשיר אחר.' : 'זה הקוד שלך בחוג.') + '</small></div></section>') +
+      '<section class="card"><h2>אלבום המדבקות <small>' + dc + ' מתוך ' + N + '</small></h2>' +
+      '<p class="tiny">מדבקה מקבלים על פרק שקראת או האזנת לכולו. ✨ מסמן פרק שגם ענית על השאלות שלו.</p><div class="album">';
     for (let n = 1; n <= N; n++) {
       if (TB.PARTS.length > 1) TB.PARTS.forEach(p => { if (p.from === n) h += '<h3 class="alb-part">' + p.name + '</h3>'; });
       h += me.done[n]
-        ? '<a class="st got" href="#/p/' + n + '" title="' + chName(n) + ' – ' + esc(title(n)) + '"><span>' + emo(n) + '</span><small>' + TB.chNum(n) + '</small></a>'
+        ? '<a class="st got" href="#/p/' + n + '" title="' + chName(n) + ' – ' + esc(title(n)) + '"><span>' + emo(n) + '</span><small>' + TB.chNum(n) + (me.stars[n] != null ? ' ✨' : '') + '</small></a>'
         : '<span class="st" title="' + chName(n) + '"><span>?</span><small>' + TB.chNum(n) + '</small></span>';
     }
     h += '</div></section>';
@@ -1406,11 +1613,15 @@
       const v = (window.prompt('איך קוראים לך?', me.name) || '').trim().slice(0, 20);
       if (v && v !== me.name) { me.name = v; save(); report('rename'); viewMe(); }
     };
-    $('#switchUser').onclick = () => { aStop(); me = null; LS.set('tb_current', ''); go('#/'); };
+    $('#switchUser').onclick = () => { if (me.demo) { endDemo(); go('#/'); return; } aStop(); me = null; LS.set('tb_current', ''); go('#/'); };
   }
 
   /* ----- עמוד המורה ----- */
   let teacherIn = false, teacherCode = '';
+  /* פרטיות בהקרנה: הקודים האישיים מוסתרים כברירת מחדל, ואפשר להסתיר גם את השמות */
+  let tCodes = false, tNoNames = false, tLast = null;
+  const tName = (name, i) => (tNoNames ? 'תלמידה ' + (i + 1) : esc(name));
+  const tCode = code => (tCodes ? esc(code) : '<span class="hid" aria-label="הקוד מוסתר">••••</span>');
   /* רשימת כל התלמידות מהענן – רק למי שיודע את קוד המורה (נבדק בשרת) */
   async function cloudList() {
     const box = $('#cloudList');
@@ -1421,29 +1632,40 @@
     if ($('#cloudList') !== box) return;
     if (j && !j.ok && !j.locked) {
       /* הקוד השמור כבר לא נכון – חוזרים למסך הכניסה */
-      teacherIn = false; teacherCode = '';
-      try { sessionStorage.removeItem('tb_teacher'); } catch (err) { /* לא נורא */ }
+      teacherIn = false; teacherCode = ''; tLast = null;
+      SS.del('tb_teacher');
       viewTeacher(); return;
     }
     if (!j || !j.ok) { box.innerHTML = '<p class="muted">' + (j && j.locked ? 'היו יותר מדי ניסיונות עם קוד שגוי. הרשימה תיפתח שוב בעוד שעה.' : 'קוד המורה לא התקבל בשרת.') + '</p>'; return; }
-    const list = j.students || [];
+    tLast = j.students || [];
+    cloudRender();
+  }
+  function cloudRender() {
+    const box = $('#cloudList'), list = tLast;
+    if (!box || !list) return;
     if (!list.length) { box.innerHTML = '<p class="muted">עוד אין תלמידות רשומות. ברגע שבת תכתוב את שמה באתר – היא תופיע כאן.</p>'; return; }
     const fmtD = v => { const d = new Date(v); return isNaN(d) ? '' : hebDate(d); };
-    box.innerHTML = '<p class="muted">' + (list.length === 1 ? 'תלמידה אחת רשומה' : list.length + ' תלמידות רשומות') + '. הפרקים והכוכבים הם של ' + TB.BOOK_LONG + '.</p>' +
-      '<div class="tbl"><table><thead><tr><th>שם</th><th>קוד אישי</th><th>פרקים</th><th>כוכבים</th><th>הפרק האחרון</th><th>פעילות אחרונה</th><th></th></tr></thead><tbody>' +
-      list.map(st => {
+    const inR = n => n >= 1 && n <= N;
+    box.innerHTML = '<p class="muted">' + (list.length === 1 ? 'תלמידה אחת רשומה' : list.length + ' תלמידות רשומות') + '. הנתונים הם של ' + TB.BOOK_LONG + '. ' +
+      '<b>קראה / האזינה</b>: התלמידה סימנה בעצמה שסיימה את כל הפרק. <b>תרגלה</b>: ענתה על שלוש השאלות. הסימון אינו הוכחה להבנה.</p>' +
+      '<div class="tbl"><table><thead><tr><th>שם</th><th>קוד אישי</th><th>קראה / האזינה</th><th>תרגלה</th><th>כוכבים</th><th>הפרק האחרון</th><th>פעילות אחרונה</th><th></th></tr></thead><tbody>' +
+      list.map((st, i) => {
         const b = (st.books || {})[BK] || {};
-        const done = Object.keys(b).filter(n => b[n] && b[n].d).map(Number).filter(n => n >= 1 && n <= N).sort((x, y) => x - y);
+        const done = Object.keys(b).filter(n => b[n] && b[n].d).map(Number).filter(inR).sort((x, y) => x - y);
+        const prac = Object.keys(b).filter(n => b[n] && typeof b[n].s === 'number').map(Number).filter(inR);
         const stars = Object.keys(b).reduce((a, n) => a + ((b[n] && b[n].s) || 0), 0);
-        return '<tr><td><b>' + esc(st.name) + '</b></td><td>' + esc(st.code) + '</td><td>' + done.length + ' מתוך ' + N + '</td><td>' + stars + '</td><td>' +
+        return '<tr><td><b>' + tName(st.name, i) + '</b></td><td>' + tCode(st.code) + '</td><td>' + done.length + ' מתוך ' + N + '</td><td>' + prac.length + ' מתוך ' + N + '</td><td>' + stars + '</td><td>' +
           (done.length ? chShort(done[done.length - 1]) : '–') + '</td><td>' + fmtD(st.seen) + '</td>' +
-          '<td><button type="button" class="btn soft" data-cdel="' + esc(st.code) + '" data-cname="' + esc(st.name) + '">מחיקה</button></td></tr>';
+          '<td><button type="button" class="btn soft" data-cdel="' + i + '">מחיקה</button></td></tr>';
       }).join('') + '</tbody></table></div>';
-    $$('[data-cdel]').forEach(b => {
+    $$('[data-cdel]', box).forEach(b => {
       b.onclick = async () => {
-        if (!window.confirm('למחוק את ' + b.dataset.cname + ' (' + b.dataset.cdel + ') מהרשימה?\nהשם וההתקדמות שלה יימחקו מהענן. אי אפשר לבטל.')) return;
+        const i = +b.dataset.cdel, st = list[i];
+        if (!st) return;
+        const label = (tNoNames ? 'תלמידה ' + (i + 1) : st.name) + (tCodes ? ' (' + st.code + ')' : '');
+        if (!window.confirm('למחוק את ' + label + ' מהרשימה?\nהשם וההתקדמות שלה יימחקו מהענן. אי אפשר לבטל.')) return;
         b.disabled = true;
-        try { await rpc('tb_teacher_remove', { p_teacher: teacherCode, p_code: b.dataset.cdel }); toast('התלמידה נמחקה מהרשימה'); }
+        try { await rpc('tb_teacher_remove', { p_teacher: teacherCode, p_code: st.code }); toast('התלמידה נמחקה מהרשימה'); }
         catch (e) { toast('לא הצלחנו למחוק כרגע'); }
         cloudList();
       };
@@ -1453,7 +1675,7 @@
   function teacherRestore() {
     if (teacherIn || !CLOUD) return;
     let sv = '';
-    try { sv = sessionStorage.getItem('tb_teacher') || ''; } catch (err) { /* לא נורא */ }
+    sv = SS.get('tb_teacher');
     if (sv) { teacherIn = true; teacherCode = sv; }
   }
 
@@ -1569,7 +1791,7 @@
     const S = [], chs = range(1, Math.min(N, PER));
     const chip = n => '<span class="m-chip"><i aria-hidden="true">' + emo(n) + '</i><b>' + chShort(n) + '</b><small>' + esc(title(n)) + '</small></span>';
     const verses = (a, b) => '<div class="m-verses">' + range(a, b).map(v => (tx && tx[v - 1] ? '<p><span class="vn">' + TB.heb(v).replace(/['"]/g, '') + '</span>' + esc(tx[v - 1]) + '</p>' +
-      (x && x.e[v - 1] ? '<p class="m-xp">' + esc(x.e[v - 1]) + '</p>' : '') : '')).join('') + '</div>' + (x ? '<button type="button" class="btn soft" data-x>💡 הסבר בעברית פשוטה</button>' : '');
+      (x && x.e[v - 1] ? xpHtml(x.e[v - 1], 'm-xp') : '') : '')).join('') + '</div>' + (x ? '<button type="button" class="btn soft" data-x>💡 הסבר בעברית פשוטה</button>' : '');
     S.push('<p class="m-kick">תנ"ך בנועם · מפגש פתיחה</p><h1>' + esc(O.title) + '</h1><p class="m-big">' + esc(O.sub) + '</p>');
     if (TB.IMG_N) S.push('<p class="m-kick">תמונה אחת</p><img class="m-img" src="' + TB.IMG_DIR + '1.jpg" alt=""><ol class="m-qs">' + O.img.map(t => '<li>' + esc(t) + '</li>').join('') + '</ol>');
     S.push('<p class="m-kick">איפה אנחנו בתנ"ך?</p><ol class="m-bigtl">' + TB.BIG.map(b => '<li class="' + (b.era === 0 ? 'here' : b.past ? 'past' : '') + '"><b>' + esc(b.t) + '</b><small>' + esc(b.s) + '</small>' + (b.era === 0 ? '<em>אנחנו כאן</em>' : '') + '</li>').join('') + '</ol>' +
@@ -1601,12 +1823,12 @@
   }
   let meetKey = null;
 
-  function viewTeacher() {
+  function viewTeacher(reuse) {
     chrome('', 'עמוד המורה');
     if (!teacherIn && CLOUD) {
       /* באותה לשונית לא מבקשים את הקוד שוב אחרי רענון; הרשימה תיטען רק אם השרת מאשר אותו */
       let sv = '';
-      try { sv = sessionStorage.getItem('tb_teacher') || ''; } catch (err) { /* לא נורא */ }
+      sv = SS.get('tb_teacher');
       if (sv) { teacherIn = true; teacherCode = sv; }
     }
     if (!teacherIn) {
@@ -1624,7 +1846,7 @@
             const j = await rpc('tb_teacher', { p_teacher: v });
             if (j && j.ok) {
               teacherIn = true; teacherCode = v;
-              try { sessionStorage.setItem('tb_teacher', v); } catch (err) { /* לא נורא */ }
+              SS.set('tb_teacher', v);
               viewTeacher();
             } else msg.textContent = j && j.locked ? 'היו יותר מדי ניסיונות עם קוד שגוי. נסו שוב בעוד שעה.' : 'הקוד לא נכון.';
           } catch (err) { msg.textContent = 'לא הצלחנו להתחבר כרגע. נסו שוב בעוד רגע.'; }
@@ -1649,7 +1871,14 @@
       : CFG.SHEET_ENDPOINT
       ? '<li>🟢 גיליון ההתקדמות מחובר – כל סיום פרק נרשם בגיליון שלך ב-Google Sheets.</li>'
       : '<li>🟡 גיליון ההתקדמות עוד לא מחובר – בינתיים ההתקדמות נשמרת רק במכשיר של כל תלמידה.</li>';
-    h += '<li>את ההגדרות משנים בקובץ <code>js/config.js</code> (תאריך פתיחה, שבועות חופשה).' + (CLOUD ? ' קוד המורה לא כתוב באתר – הוא שמור רק בשרת.' : '') + '</li></ul></section>';
+    h += '<li>את ההגדרות משנים בקובץ <code>js/config.js</code> (תאריך פתיחה, שבועות חופשה).' + (CLOUD ? ' קוד המורה לא כתוב באתר – הוא שמור רק בשרת.' : '') + '</li>' +
+      (CFG.PREVIEW_NOTE ? '<li>🧪 <b>גרסת בדיקה</b>: אין חיבור לענן, והנתונים כאן נפרדים מהאתר החי. קוד המורה כאן הוא קוד בדיקה בלבד.</li>' : '') + '</ul></section>';
+
+    h += '<section class="card t-priv"><h2>🔒 פרטיות בהקרנה</h2><p class="muted">הקודים האישיים מוסתרים כברירת מחדל. לפני שמקרינים את העמוד הזה בכיתה אפשר להסתיר גם את השמות.</p>' +
+      '<div class="row"><button type="button" class="btn soft" id="tCodes">' + (tCodes ? '🙈 הסתרת הקודים האישיים' : '👁 הצגת הקודים האישיים') + '</button>' +
+      '<button type="button" class="btn soft" id="tNames">' + (tNoNames ? '👁 הצגת השמות' : '🙈 הסתרת השמות') + '</button>' +
+      '<a class="btn soft" href="#/demo">🎬 מצב הדגמה (אורחת)</a></div>' +
+      '<p class="tiny">מצב הדגמה: נכנסים לאתר כ"אורחת" בלי להירשם. מתאים להצגת האתר במפגש הראשון. שום דבר לא נרשם ולא נשלח לענן.</p></section>';
 
     if (CLOUD) h += '<section class="card"><h2>כל התלמידות</h2><div id="cloudList"><p class="muted">טוען את הרשימה…</p></div></section>';
 
@@ -1658,7 +1887,7 @@
     h += '<section class="card"><h2>תלמידות במכשיר הזה</h2>';
     if (!devList.length) h += '<p class="muted">אין תלמידות רשומות במכשיר הזה.</p>';
     else h += '<p class="muted">הרשימה שמופיעה ב"מי לומדת עכשיו?" במכשיר הזה. הסרה מוחקת את השם ואת ההתקדמות שנשמרה כאן.</p><ul class="plain devlist">' +
-      devList.map(p => '<li><span><b>' + esc(p.name) + '</b> <small class="muted">' + esc(p.code) + ' · ' + (Object.keys(p.done).length === 1 ? 'פרק אחד' : Object.keys(p.done).length + ' פרקים') + '</small></span>' +
+      devList.map((p, i) => '<li><span><b>' + tName(p.name, i) + '</b> <small class="muted">' + tCode(p.code) + ' · קראה ' + Object.keys(p.done).length + ' · תרגלה ' + Object.keys(p.stars).length + '</small></span>' +
         '<button type="button" class="btn soft" data-del="' + esc(p.code) + '">הסרה</button></li>').join('') + '</ul>';
     h += '</section>';
 
@@ -1676,15 +1905,21 @@
     h += '<section class="card"><h2>כל השאלות והתשובות</h2><p class="muted">לבדיקה ולהכנת המפגש השבועי. התשובה הנכונה מודגשת.</p>';
     for (let n = 1; n <= N; n++) {
       h += '<details class="tq"><summary>' + chName(n) + ' – ' + esc(title(n)) + '</summary><ol>' +
-        (TB.Q[n] || []).map(a => '<li>' + esc(a[0]) + '<br><b>' + esc(a[1]) + '</b> <span class="muted">/ ' + esc(a[2]) + ' / ' + esc(a[3]) + '</span></li>').join('') + '</ol></details>';
+        (TB.Q[n] || []).map((a, i) => {
+          const X = ((TB.STUDY || {})[n] || {}).q, x = X && X[i];
+          return '<li>' + (x ? '<small class="lb">' + Q_KIND_T[x.t] + '</small> ' : '') + esc(a[0]) + '<br><b>' + esc(a[1]) + '</b> <span class="muted">/ ' + esc(a[2]) + ' / ' + esc(a[3]) + (x ? ' · ' + vref(x.v[0], x.v[1]) : '') + '</span>' +
+            (x ? '<br><span class="muted">רמז: ' + esc(x.h) + '</span>' : '') + '</li>';
+        }).join('') + '</ol></details>';
     }
     app.innerHTML = h + '</section><p class="center"><a class="btn link" href="#/">חזרה לאתר</a></p>';
-    if (CLOUD) cloudList();
+    if (CLOUD) { if (reuse && tLast) cloudRender(); else cloudList(); }
+    $('#tCodes').onclick = () => { tCodes = !tCodes; viewTeacher(true); };
+    $('#tNames').onclick = () => { tNoNames = !tNoNames; viewTeacher(true); };
     $$('[data-del]').forEach(b => {
       b.onclick = () => {
         const p = profiles[b.dataset.del];
         if (!p) return;
-        if (!window.confirm('להסיר את ' + p.name + ' מהמכשיר הזה?\nההתקדמות שלה שנשמרה במכשיר תימחק.')) return;
+        if (!window.confirm('להסיר את ' + (tNoNames ? 'תלמידה ' + (devList.indexOf(p) + 1) : p.name) + ' מהמכשיר הזה?\nההתקדמות שלה שנשמרה במכשיר תימחק.')) return;
         delete profiles[p.code];
         LS.set('tb_profiles', profiles);
         if (me && me.code === p.code) { aStop(); me = null; LS.set('tb_current', ''); }
@@ -1703,6 +1938,7 @@
     document.body.classList.remove('meeting');
     if (a === 'teacher') viewTeacher();
     else if (a === 'meet') { if (b === '0' && TB.MEET_OPEN) viewMeetOpen(); else viewMeet(+b || 1); }
+    else if (a === 'demo') { if (!(me && me.demo)) startDemo(); go('#/'); return; }
     else if (!me) viewWelcome();
     else if (a === 'p' && +b >= 1 && +b <= N && String(+b) === b) viewChapter(+b);
     else if (a === 'timeline') viewTimeline();
