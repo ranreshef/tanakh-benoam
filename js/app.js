@@ -846,7 +846,9 @@
       [[35.55, 32.11], [35.75, 32.19], [35.95, 32.25]],
       [[35.57, 31.46], [35.8, 31.45]]
     ],
-    seaNames: [['הים הגדול', 34.35, 32.25], ['ים המלח', 35.49, 31.42], ['ים כנרת', 35.59, 32.79]]
+    seaNames: [['הים הגדול', 34.35, 32.25], ['ים המלח', 35.49, 31.42], ['ים כנרת', 35.59, 32.79]],
+    lands: [['עמק יזרעאל', 35.24, 32.63], ['הרי יהודה', 35.06, 31.58], ['מדבר יהודה', 35.33, 31.50], ['השרון', 34.93, 32.32], ['הנגב', 34.75, 30.70], ['בקעת הירדן', 35.50, 32.22], ['הר חרמון', 35.86, 33.36], ['הר שעיר', 35.45, 30.30]],
+    deco: [['🌲', 35.62, 33.63], ['⛵', 34.35, 32.82], ['⛵', 34.22, 31.55], ['🐪', 34.52, 30.32], ['🐪', 36.30, 30.95], ['🐑', 36.22, 31.62], ['🌴', 35.36, 32.00], ['🍇', 35.02, 32.43]]
   };
   /* ירושלים מקרוב: ציור סכמטי של העיר, הנחלים וההרים שסביבה */
   const JGEO = {
@@ -898,10 +900,14 @@
         '<path class="m-peak" d="M' + (X(J.olives[0]) - 7).toFixed(1) + ' ' + (Y(J.olives[1]) + 6).toFixed(1) + 'l7 -12l7 12Z"/>';
       J.labels.forEach(l => { if (named[l[0]]) return; const x = X(l[1]), y = Y(l[2]), w = l[0].length * 6.6 + 4;
         h += '<text class="m-bgl" x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" text-anchor="middle">' + l[0] + '</text>'; boxes.push([x - w / 2, y - 12, x + w / 2, y + 4]); });
-    } else h +=
-      '<path class="m-sea" d="' + path(GEO.coast.concat([[G[0], G[3]]]), true) + '"/>' +
-      '<path class="m-sea" d="' + path(GEO.kinneret, true) + '"/><path class="m-sea" d="' + path(GEO.dead, true) + '"/><path class="m-sea" d="' + path(GEO.eilat, true) + '"/>' +
-      GEO.rivers.map((r, i) => '<path class="m-riv' + (i < 2 ? ' main' : '') + '" d="' + path(r) + '"/>').join('');
+    } else {
+      const R = TB.MAP.relief;
+      if (R) h += '<image href="' + R.src + '" x="' + X(R.win[0]).toFixed(1) + '" y="' + Y(R.win[3]).toFixed(1) + '" width="' + (X(R.win[1]) - X(R.win[0])).toFixed(1) + '" height="' + (Y(R.win[2]) - Y(R.win[3])).toFixed(1) + '" preserveAspectRatio="none"/>' +
+        GEO.rivers.slice(0, 2).map(r => '<path class="m-riv main" d="' + path(r) + '"/>').join('');
+      else h += '<path class="m-sea" d="' + path(GEO.coast.concat([[G[0], G[3]]]), true) + '"/>' +
+        '<path class="m-sea" d="' + path(GEO.kinneret, true) + '"/><path class="m-sea" d="' + path(GEO.dead, true) + '"/><path class="m-sea" d="' + path(GEO.eilat, true) + '"/>' +
+        GEO.rivers.map((r, i) => '<path class="m-riv' + (i < 2 ? ' main' : '') + '" d="' + path(r) + '"/>').join('');
+    }
     if (!close && !o.jlm) GEO.seaNames.forEach(sn => { if ((o.all ? TB.MAP.places : list).some(p => p.n === sn[0])) return; const x = X(sn[1]), y = Y(sn[2]); if (x > 30 && x < W - 30 && y > 12 && y < H - 6) h += '<text class="m-seat" x="' + x.toFixed(0) + '" y="' + y.toFixed(0) + '" text-anchor="middle">' + sn[0] + '</text>'; });
     /* מקומות: קודם המסומנים, אחריהם (במפה המלאה) החשובים */
     const marked = {}; if (!o.full) list.forEach(p => { marked[p.n] = 1; });
@@ -937,11 +943,27 @@
       }
       const must = q.on || !!o.all;
       if (!best && q.on && !o.all) { const c = cand[0]; best = [Math.max(2, Math.min(W - w - 2, c[0])), Math.max(2, c[1]), 0, 0]; best[2] = best[0] + w; best[3] = best[1] + 16; }
-      if (!reg) dots += (p.k === 'mount' ? '<path class="m-dot mt' : '<circle class="m-dot' + (p.k === 'water' ? ' wa' : '')) + (q.on ? ' on' : '') + (p.q ? ' q' : '') + '" data-pl="' + esc(p.n) + '" ' +
+      if (p.cap && !reg) { let d = ''; for (let a = 0; a < 10; a++) { const rr = a % 2 ? 3.6 : 8.5, t = Math.PI * a / 5 - Math.PI / 2; d += (a ? 'L' : 'M') + (q.x + rr * Math.cos(t)).toFixed(1) + ' ' + (q.y + rr * Math.sin(t)).toFixed(1); }
+        dots += '<path class="m-dot cap' + (q.on ? ' on' : '') + '" data-pl="' + esc(p.n) + '" d="' + d + 'Z"/>'; }
+      else if (!reg) dots += (p.k === 'mount' ? '<path class="m-dot mt' : '<circle class="m-dot' + (p.k === 'water' ? ' wa' : '')) + (q.on ? ' on' : '') + (p.q ? ' q' : '') + '" data-pl="' + esc(p.n) + '" ' +
         (p.k === 'mount' ? 'd="M' + (q.x - 6).toFixed(1) + ' ' + (q.y + 5).toFixed(1) + 'L' + q.x.toFixed(1) + ' ' + (q.y - 6).toFixed(1) + 'L' + (q.x + 6).toFixed(1) + ' ' + (q.y + 5).toFixed(1) + 'Z"/>' : 'cx="' + q.x.toFixed(1) + '" cy="' + q.y.toFixed(1) + '" r="' + (q.on ? 5.5 : 3.5) + '"/>');
       if (best && must) { boxes.push(best); labs += '<text class="m-lab' + (reg ? ' reg' : '') + (q.on ? ' on' : '') + '" data-pl="' + esc(p.n) + '" x="' + ((best[0] + best[2]) / 2).toFixed(1) + '" y="' + (best[1] + 12.5).toFixed(1) + '" text-anchor="middle">' + esc(p.n) + '</text>'; }
     });
-    h += dots + labs + extra + '<text class="m-north" x="' + (W - 14) + '" y="18" text-anchor="middle">צ↑</text></svg>';
+    let lands = '';
+    if (!o.jlm && TB.MAP.relief) GEO.lands.forEach(l => {
+      if (TB.MAP.places.some(p => p.n === l[0])) return;
+      const x = X(l[1]), y = Y(l[2]), w = l[0].length * 6.4 + 6, bx = [x - w / 2, y - 12, x + w / 2, y + 4];
+      if (x < w / 2 + 2 || x > W - w / 2 - 2 || y < 14 || y > H - 22 || boxes.some(t => hit(bx, t))) return;
+      boxes.push(bx); lands += '<text class="m-landt" x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" text-anchor="middle">' + l[0] + '</text>';
+    });
+    if (!o.jlm && TB.MAP.relief && !close) GEO.deco.forEach(dc => {
+      const x = X(dc[1]), y = Y(dc[2]), bx = [x - 13, y - 17, x + 13, y + 7];
+      if (x < 16 || x > W - 16 || y < 20 || y > H - 24 || boxes.some(t => hit(bx, t))) return;
+      boxes.push(bx); lands += '<text class="m-deco" x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" text-anchor="middle">' + dc[0] + '</text>';
+    });
+    const cx = o.full ? 24 : W - 22, cy = 28;
+    h += lands + dots + labs + extra + '<g class="m-rose"><circle cx="' + cx + '" cy="' + cy + '" r="15"/><path d="M' + cx + ' ' + (cy - 13) + 'l3.5 9.5l9.5 3.5l-9.5 3.5l-3.5 9.5l-3.5 -9.5l-9.5 -3.5l9.5 -3.5Z"/><path class="n" d="M' + cx + ' ' + (cy - 13) + 'l3.5 9.5h-7Z"/>' +
+      '<text x="' + cx + '" y="' + (cy - 17) + '" text-anchor="middle">צ</text></g></svg>';
     el.innerHTML = h;
   }
   function placeInfo(p, far) {
@@ -1002,7 +1024,7 @@
     chrome('timeline', 'מפה');
     app.innerHTML = '<h1 class="page-h">המפה של ' + TB.BOOK_LONG + '</h1>' + tlSwitch('map') +
       '<section class="card" id="bigMap"><p class="muted">כל המקומות שבספר. לחצי על נקודה או על שם, והשתמשי ב־＋ כדי להתקרב.</p>' + MAP_SHELL(true) +
-      '<p class="tiny">המקומות מסומנים לפי הזיהוי המקובל. נקודה חלולה היא מקום משוער.</p></section>';
+      '<p class="tiny">המקומות מסומנים לפי הזיהוי המקובל. נקודה חלולה היא מקום משוער, וכוכב הוא עיר בירה. התבליט צויר מנתוני גובה פתוחים (Terrain Tiles).</p></section>';
     const box = $('#bigMap'), list = TB.MAP.places.filter(p => !inJlm(p));
     mapWidget(box, list, TB.MAP.far, { full: true, all: true });
   }
