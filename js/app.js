@@ -147,7 +147,7 @@
   let syncing = false, syncAgain = false;
   async function cloudSync(pull) {
     if (!CLOUD) return;
-    if (pull && me) markDirty(me.code);   // גם בלי שינוי: מושכים מה שנשמר ממכשיר אחר
+    if (pull && me && !me.demo) markDirty(me.code);   // גם בלי שינוי: מושכים מה שנשמר ממכשיר אחר
     if (syncing) { syncAgain = true; return; }
     syncing = true;
     try {
