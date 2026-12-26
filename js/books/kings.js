@@ -72,6 +72,8 @@ window.TB = (function () {
   function url929(n) {
     return "https://bible.929.org.il/audio/" + (287 + n) + ".Melachim_" + (n <= 22 ? "A" : "B") + "_" + inPart(n) + ".mp3";
   }
+  /* עמוד הפרק באתר 929 (לקישור "לעמוד הפרק"). מספר העמוד הוא מספר הפרק בסדר 929. */
+  function page929(n) { return "https://www.929.org.il/page/" + (287 + n); }
   function urlMamre(n) {
     return "https://mechon-mamre.org/mp3/t09" + (n <= 22 ? "a" : "b") + String(inPart(n)).padStart(2, "0") + ".mp3";
   }
@@ -94,7 +96,7 @@ window.TB = (function () {
     start: "מוכנה לצאת למסע? מתחילות בימי דוד ושלמה.",
     order: "לחצי על הסיפורים לפי הסדר שבו הם מופיעים בספר מלכים – מהראשון עד האחרון.",
     reader: "קריין: עומר פרנקל",
-    xCredit: "ההסברים נכתבו בעברית פשוטה, על פי ביאור הרב עדין אבן־ישראל (שטיינזלץ)."
+    xCredit: "ההסברים נכתבו בעברית פשוטה בשביל החוג, והם אינם ציטוט של פירוש אחד. כשמובא פירוש של מפרש, שמו כתוב לידו."
   };
 
   return {
@@ -104,6 +106,6 @@ window.TB = (function () {
     HAS_H: true,          // יש קובצי העשרה בתיקייה h
     IMG_DIR: "img/kings/", IMG_N: 20,   // לכמה פרקים (מהראשון) יש איור
     BLOB_SEEK: false,     // אין צורך להוריד את הקובץ כדי לדלג בו
-    heb, chNum, part, chName, chShort, rangeName, url929, urlMamre, eraOf
+    heb, chNum, part, chName, chShort, rangeName, url929, page929, urlMamre, eraOf
   };
 })();
