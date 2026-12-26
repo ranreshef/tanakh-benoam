@@ -42,7 +42,7 @@
     if (!p.books) p.books = { gen: { done: p.done || {}, stars: p.stars || {}, pos: p.pos || {} } };
     if (!p.books[BK]) p.books[BK] = { done: {}, stars: {}, pos: {} };
     const b = p.books[BK];
-    if (!b.st) b.st = {};   // אילו תחנות סומנו בכל פרק (נשמר במכשיר)
+    if (!b.st) b.st = {};   // אילו תחנות סומנו בכל פרק (נשמר במכשיר, ומסתנכרן בענן בספר עזר)
     p.done = b.done; p.stars = b.stars; p.pos = b.pos; p.st = b.st;
     return p;
   }
@@ -99,12 +99,30 @@
       Object.keys(b.done || {}).forEach(n => { o[n] = { d: true }; });
       Object.keys(b.stars || {}).forEach(n => { (o[n] = o[n] || { d: false }).s = b.stars[n]; });
       if (Object.keys(o).length) st[k] = o;
+      /* התחנות שסומנו: נשלחות בספר עזר (שם הספר + st). תחנה k בפרק n = "פרק" מספר (n-1)*3+k+1 */
+      const t = {};
+      Object.keys(b.st || {}).forEach(n => { (b.st[n] || []).forEach((v, i) => { if (v && +n >= 1 && +n <= 66 && i < 3) t[(+n - 1) * 3 + i + 1] = { d: true }; }); });
+      if (Object.keys(t).length && /^[a-z0-9]{2,10}$/.test(k)) st[k + 'st'] = t;
     });
     return st;
   }
   function mergeState(p, books) {
     let changed = false;
     Object.keys(books || {}).forEach(k => {
+      const sm = /^(.+)st$/.exec(k);
+      if (sm && (p.books[sm[1]] || sm[1] === BK)) {
+        /* ספר העזר של התחנות: מסמנים את התחנות שסומנו במכשיר אחר */
+        const sb = p.books[sm[1]] || (p.books[sm[1]] = { done: {}, stars: {}, pos: {} });
+        if (!sb.st) sb.st = {};
+        Object.keys(books[k] || {}).forEach(x => {
+          if (!(books[k][x] || {}).d) return;
+          const n = Math.floor((+x - 1) / 3) + 1, i = (+x - 1) % 3;
+          if (!(n >= 1)) return;
+          const t = Array.isArray(sb.st[n]) ? sb.st[n] : (sb.st[n] = [0, 0, 0]);
+          if (!t[i]) { t[i] = 1; changed = true; }
+        });
+        return;
+      }
       if (!p.books[k]) p.books[k] = { done: {}, stars: {}, pos: {} };
       const b = p.books[k];
       Object.keys(books[k] || {}).forEach(n => {
@@ -123,7 +141,9 @@
   function refreshAfterSync() {
     const a = location.hash.replace(/^#\/?/, '').split('/')[0];
     if (a === '' || a === 'me' || a === 'timeline') route();
+    else if (a === 'p' && typeof onStSync === 'function') onStSync();
   }
+  let onStSync = null;
   async function syncOne(p, setName, tries) {
     const d = LS.get('tb_dirty', {}) || {};
     delete d[p.code]; LS.set('tb_dirty', d);
@@ -898,7 +918,7 @@
     }
     $('#plFloat').onclick = () => $('#plPlay').click();
 
-    /* הכנה ושלוש תחנות: כל הפרק לפי הסדר. סימון תחנה נשמר במכשיר, וכך ממשיכים פרק ארוך בפעם אחרת. */
+    /* הכנה ושלוש תחנות: כל הפרק לפי הסדר. סימון תחנה נשמר (גם בענן), וכך ממשיכים פרק ארוך בפעם אחרת, גם ממכשיר אחר. */
     const SD = (TB.STUDY || {})[n] || null;
     const ps = $('#psukim'), prepBox = $('#prep'), fin = $('#finish'), qb = $('#quiz');
     let vsAll = null, drawText = null;
@@ -915,7 +935,7 @@
         '<h3>המשימה: לקרוא או להאזין לכל הפרק. שלוש תחנות, לפי הסדר:</h3>' +
         '<ol class="stns">' + SD.st.map((x, k) => '<li class="stn' + (t[k] ? ' done' : '') + '"><div class="stn-t"><b>' + (t[k] ? '✓ ' : '') + 'תחנה ' + (k + 1) + '</b><span>' + vref(x[0], x[1]) + '</span></div><p>' + esc(x[2]) + '</p>' +
           '<div class="stn-b"><button type="button" class="btn soft" data-st-play="' + k + '">🎧 להאזין מכאן</button><button type="button" class="btn soft" data-st-read="' + k + '">📜 לקרוא מכאן</button></div></li>').join('') + '</ol>' +
-        '<p class="tiny">' + (SD.st[2][1] >= 40 ? '⏸ פרק ארוך: אפשר ללמוד אותו בשתי פעמים. עוצרים בסוף תחנה, מסמנים אותה, והמקום נשמר במכשיר הזה. ' : 'בסוף כל תחנה מסמנים אותה, והמקום נשמר במכשיר הזה. ') + 'תחילת התחנה בהקלטה מקורבת.</p>' +
+        '<p class="tiny">' + (SD.st[2][1] >= 40 ? '⏸ פרק ארוך: אפשר ללמוד אותו בשתי פעמים. עוצרים בסוף תחנה, מסמנים אותה, והמקום נשמר' + (CLOUD ? ', גם כשנכנסים ממכשיר אחר עם הקוד האישי. ' : ' במכשיר הזה. ') : 'בסוף כל תחנה מסמנים אותה, והמקום נשמר' + (CLOUD ? ', גם כשנכנסים ממכשיר אחר עם הקוד האישי. ' : ' במכשיר הזה. ')) + 'תחילת התחנה בהקלטה מקורבת.</p>' +
         '<div class="row">' + (!me.done[n] && nxt > 0 ? '<button type="button" class="btn primary" id="resumeBtn">▶ ממשיכות מתחנה ' + (nxt + 1) + '</button>' : '') +
         (!me.done[n] && pos > 5 ? '<button type="button" class="btn soft" id="resumeA">🎧 ממשיכות להאזין מ־' + fmt(pos) + '</button>' : '') +
         '<button type="button" class="btn soft" id="toQuiz">✨ לשאלות</button></div>';
@@ -935,11 +955,13 @@
     }
     function tickStation(k) {
       const t = ticks().slice(); t[k] = 1; me.st[n] = t; save();
+      if (!t.every(Boolean)) report('station', n);
       if (t.every(Boolean)) { if (!me.done[n]) markRead(); return; }
       toast(k === 2 ? 'סימנת את תחנה 3. כדי לסיים את הפרק צריך לסמן גם את התחנות שלפניה.' : 'תחנה ' + (k + 1) + ' הושלמה ✓ המקום נשמר');
       drawPrep(); if (drawText) drawText();
     }
     drawPrep();
+    onStSync = () => { if (!$('#prep')) { onStSync = null; return; } drawPrep(); if (drawText) drawText(); if (me.done[n]) finishUI(true); };
 
     /* טקסט */
     let fs = LS.get('tb_font', 22);
@@ -1325,13 +1347,35 @@
         (p.ch || []).slice(0, 6).map(chLink).join('') + '</footer></article>').join('') : '<p class="muted">לא מצאנו שם כזה.</p>';
     };
     draw();
-    $('#whoQ').oninput = e => { q = e.target.value.trim(); draw(); };
-    $$('.w-filter .chip').forEach(b => { b.onclick = () => { grp = b.dataset.g; $$('.w-filter .chip').forEach(x => x.classList.toggle('on', x === b)); draw(); }; });
+    $('#whoQ').oninput = e => { q = e.target.value.trim(); back = []; draw(); };
+    $$('.w-filter .chip').forEach(b => { b.onclick = () => { grp = b.dataset.g; back = []; $$('.w-filter .chip').forEach(x => x.classList.toggle('on', x === b)); draw(); }; });
+    /* קפיצה לדמות: הכרטיס נשאר מודגש, ובסופו כפתור שמחזיר למקום שממנו באנו (גם אחרי כמה קפיצות ברצף) */
+    let back = [];
+    const glide = (el, y) => {
+      const to = el ? el.getBoundingClientRect().top + window.scrollY - Math.max(80, (window.innerHeight - el.offsetHeight) / 2) : y;
+      window.scrollTo({ top: Math.max(0, to), behavior: Math.abs(to - window.scrollY) > 1500 ? 'instant' : 'smooth' });
+    };
+    const blink = el => { if (!el) return; el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 3000); };
+    const setHit = el => {
+      $$('.w-p.hit').forEach(x => { x.classList.remove('hit'); const r = x.querySelector('.w-back'); if (r) x.removeChild(r); });
+      if (!el) return;
+      el.classList.add('hit');
+      if (back.length) { const r = document.createElement('button'); r.type = 'button'; r.className = 'w-back'; r.textContent = '↩ חזרה למקום שהייתי'; el.appendChild(r); }
+    };
     const jump = e => {
+      if (e.target.closest('.w-back')) {
+        const s = back.pop(); if (!s) return;
+        const card = s.card ? document.getElementById(s.card) : null;
+        setHit(card && back.length ? card : null);
+        if (card) { glide(card); blink(card); } else { glide(null, s.y); blink(s.el && s.el.isConnected ? s.el : null); }
+        return;
+      }
       const b = e.target.closest('[data-see]'); if (!b) return;
+      const from = b.closest('.w-p'), fromId = from ? from.id : '', y = window.scrollY;
       if (grp || q) { grp = ''; q = ''; $('#whoQ').value = ''; $$('.w-filter .chip').forEach((x, i) => x.classList.toggle('on', !i)); draw(); }
       const el = document.getElementById(idOf[b.dataset.see]); if (!el) return;
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600);
+      back.push({ y, card: fromId, el: b });
+      setHit(el); glide(el);
     };
     $('#whoPeople').onclick = jump; if ($('#whoChart')) $('#whoChart').onclick = jump;
   }

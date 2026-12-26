@@ -663,3 +663,11 @@ body.meeting #modeBar { display: none; }
 .tq .lb { margin-inline-end: 4px; }
 
 .player .pl-credit a { color: #CFEDE5; }
+
+/* מי זה מי: הדמות שקפצנו אליה נשארת מודגשת, עם כפתור חזרה */
+.w-p.hit { background: #FFF6D9; border-color: var(--gold); box-shadow: 0 0 0 4px var(--gold), 0 8px 22px rgba(0,0,0,.14); }
+.w-p.hit header b { font-size: 21px; }
+.w-p.hit header b::before { content: "👉 "; }
+.w-back { display: block; width: 100%; margin-top: 10px; font: inherit; font-size: 16px; font-weight: 700; color: #fff; background: #1F6B55; border: 0; border-radius: 12px; padding: 11px 12px; cursor: pointer; }
+.w-back:hover, .w-back:focus-visible { filter: brightness(1.1); }
+.g-c.flash { outline: 4px solid var(--gold); outline-offset: 2px; }
